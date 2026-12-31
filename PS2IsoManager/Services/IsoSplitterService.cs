@@ -1,165 +1,185 @@
-using System.IO;
+using PS2IsoManager.Models;
+using static PS2IsoManager.Services.Language;
 
 namespace PS2IsoManager.Services;
 
 public static class IsoSplitterService
 {
-    private const long ChunkSize = 1_073_741_824; // 1 GiB
-    private const int BufferSize = 4 * 1024 * 1024; // 4 MiB
+    public const long ChunkSize = 1L << 30;
+    private const int BufferSize = 1024 * 1024;
 
-    public static async Task<byte> SplitAsync(
-        string isoPath,
-        string outputDir,
-        string gameName,
-        string gameId,
-        IProgress<double>? progress = null,
-        CancellationToken ct = default,
-        IProgress<string>? statusProgress = null)
+    public static byte GetChunkCount(long size) => size is > 0 and <= 255 * ChunkSize
+        ? (byte)((size - 1) / ChunkSize + 1) : throw new InvalidDataException(L("Tamanho inválido.", "Invalid size."));
+
+    public static async Task<byte> SplitAsync(string isoPath, string outputDir, string gameName, string gameId,
+        IProgress<double>? progress = null, CancellationToken ct = default, IProgress<string>? statusProgress = null)
     {
-        string crcHex = OplCrc32.ComputeHex(gameName);
-        var fi = new FileInfo(isoPath);
-        long totalSize = fi.Length;
-        byte chunkCount = (byte)Math.Ceiling((double)totalSize / ChunkSize);
+        var entry = new GameEntry { DisplayName = gameName, GameId = gameId, Media = MediaType.DVD };
+        await ImportAsync(isoPath, StorageTarget.Inspect(outputDir), entry, false, progress, ct, false);
+        return entry.ChunkCount;
+    }
 
-        // Phase 1: Pre-allocate ALL chunk files before writing any data.
-        // This lets FAT32 find contiguous space for each file and avoids
-        // fragmentation from interleaved allocations.
-        var chunkPaths = new string[chunkCount];
-        statusProgress?.Report($"Allocating {chunkCount} chunk(s) on disk...");
-        for (int part = 0; part < chunkCount; part++)
+    public static async Task<string> CopyIsoAsync(string isoPath, string usbRoot, string displayName, string gameId,
+        MediaType mediaType, IProgress<double>? progress = null, CancellationToken ct = default, IProgress<string>? statusProgress = null)
+    {
+        var entry = new GameEntry { DisplayName = displayName, GameId = gameId, Media = mediaType, Source = GameSource.Iso };
+        await ImportAsync(isoPath, StorageTarget.Inspect(usbRoot), entry, false, progress, ct);
+        return entry.IsoFileName!;
+    }
+
+    public static async Task ImportAsync(string inputPath, StorageTarget target, GameEntry game, bool verify,
+        IProgress<double>? progress, CancellationToken ct, bool register = true)
+    {
+        ct.ThrowIfCancellationRequested();
+        GameFiles.Validate(game.DisplayName, game.GameId, !game.Direct);
+        using var input = File.OpenRead(inputPath);
+        long length = input.Length;
+        if (length == 0 || game.Size > 0 && length != game.Size || game.Direct && target.Fat && length > StorageTarget.FatLimit)
+            throw new InvalidDataException(L("Tamanho incompatível ou origem alterada.", "Unsupported size or source changed."));
+        using var lease = target.Acquire();
+        target.Check(length);
+        var cfg = GameFiles.Child(target.Root, "ul.cfg");
+        if (UlCfgService.ReadAll(cfg).Any(g => g.GameId == game.GameId) || HasDirectGame(target.Root, game.GameId))
+            throw new IOException(L("ID duplicado.", "Duplicate ID."));
+        game.ChunkCount = game.Direct ? (byte)1 : GetChunkCount(length);
+        if (game.Direct)
         {
-            ct.ThrowIfCancellationRequested();
-
-            string chunkName = $"ul.{crcHex}.{gameId}.{part:X2}";
-            chunkPaths[part] = Path.Combine(outputDir, chunkName);
-
-            long thisChunkSize = Math.Min(ChunkSize, totalSize - (long)part * ChunkSize);
-            using var prealloc = new FileStream(chunkPaths[part], FileMode.Create, FileAccess.Write, FileShare.None);
-            prealloc.SetLength(thisChunkSize);
+            var dir = GameFiles.Child(target.Root, game.Media.ToString());
+            Directory.CreateDirectory(dir);
+            game.IsoFileName = $"{game.GameId}.{game.DisplayName}.{game.Format.ToLowerInvariant()}";
         }
-        statusProgress?.Report("Writing data...");
-
-        // Phase 2: Write data into the pre-allocated files
+        var paths = GameFiles.Paths(target.Root, game);
+        foreach (string path in paths) GameFiles.RequireFree(path);
+        using var batch = new FileBatch();
+        var staged = paths.Select(batch.TempFor).ToArray();
         var buffer = new byte[BufferSize];
-        long totalBytesRead = 0;
-
-        using var input = new FileStream(isoPath, FileMode.Open, FileAccess.Read, FileShare.Read, BufferSize, FileOptions.SequentialScan);
-
-        for (int part = 0; part < chunkCount; part++)
+        long done = 0;
+        foreach (var temp in staged)
         {
             ct.ThrowIfCancellationRequested();
-
-            long chunkSize = Math.Min(ChunkSize, totalSize - totalBytesRead);
-
-            using var output = new FileStream(chunkPaths[part], FileMode.Open, FileAccess.Write, FileShare.None, BufferSize, FileOptions.SequentialScan);
-
-            long bytesRemaining = chunkSize;
-            while (bytesRemaining > 0)
+            using var output = File.OpenWrite(temp);
+            long remaining = game.Direct ? length : Math.Min(ChunkSize, length - done);
+            while (remaining > 0)
             {
-                ct.ThrowIfCancellationRequested();
+                int count = (int)Math.Min(buffer.Length, remaining);
+                await input.ReadExactlyAsync(buffer.AsMemory(0, count), ct);
+                await output.WriteAsync(buffer.AsMemory(0, count), ct);
+                remaining -= count;
+                done += count;
+                progress?.Report((double)done / length * (verify ? 0.5 : 1));
+            }
+            output.Flush(true);
+        }
+        if (input.Length != length || done != length) throw new EndOfStreamException();
+        if (verify)
+        {
+            input.Position = 0;
+            await CompareAsync(input, staged, p => progress?.Report(0.5 + 0.5 * p), ct);
+        }
+        ct.ThrowIfCancellationRequested();
+        target.Check();
+        for (int i = 0; i < paths.Length; i++) batch.Move(staged[i], paths[i]);
+        if (!game.Direct && register) UlCfgService.AppendEntry(cfg, game);
+        batch.Commit();
+    }
 
-                int toRead = (int)Math.Min(buffer.Length, bytesRemaining);
-                int bytesRead = await input.ReadAsync(buffer.AsMemory(0, toRead), ct);
-                if (bytesRead == 0) break;
-
-                await output.WriteAsync(buffer.AsMemory(0, bytesRead), ct);
-
-                totalBytesRead += bytesRead;
-                bytesRemaining -= bytesRead;
-
-                progress?.Report((double)totalBytesRead / totalSize);
+    private static bool HasDirectGame(string root, string id)
+    {
+        foreach (var media in new[] { "CD", "DVD" })
+        {
+            var dir = GameFiles.Child(root, media);
+            if (!Directory.Exists(dir)) continue;
+            foreach (var file in Directory.EnumerateFiles(dir))
+            {
+                if (Path.GetExtension(file).ToLowerInvariant() is not (".iso" or ".zso")) continue;
+                if (new FileInfo(file).LinkTarget != null) continue;
+                if ((LibraryService.ParseName(file).Id ?? Iso9660Reader.ExtractGameId(file)) == id) return true;
             }
         }
-
-        return chunkCount;
+        return false;
     }
 
-    public static async Task<string> CopyIsoAsync(
-        string isoPath,
-        string usbRoot,
-        string displayName,
-        string gameId,
-        Models.MediaType mediaType,
-        IProgress<double>? progress = null,
-        CancellationToken ct = default,
-        IProgress<string>? statusProgress = null)
+    public static async Task CompareAsync(Stream original, string[] paths, Action<double>? progress, CancellationToken ct)
     {
-        string folder = mediaType == Models.MediaType.CD ? "CD" : "DVD";
-        string targetDir = Path.Combine(usbRoot, folder);
-        Directory.CreateDirectory(targetDir);
-
-        string isoFileName = $"{gameId}.{displayName}.iso";
-        string targetPath = Path.Combine(targetDir, isoFileName);
-
-        var fi = new FileInfo(isoPath);
-        long totalSize = fi.Length;
-
-        statusProgress?.Report($"Copying to /{folder}...");
-
         var buffer = new byte[BufferSize];
-        long totalBytesRead = 0;
-
-        using var input = new FileStream(isoPath, FileMode.Open, FileAccess.Read, FileShare.Read, BufferSize, FileOptions.SequentialScan);
-        using var output = new FileStream(targetPath, FileMode.Create, FileAccess.Write, FileShare.None, BufferSize, FileOptions.SequentialScan);
-
-        // Pre-allocate to reduce fragmentation
-        output.SetLength(totalSize);
-
-        while (totalBytesRead < totalSize)
+        var copy = new byte[BufferSize];
+        foreach (var path in paths)
         {
-            ct.ThrowIfCancellationRequested();
-
-            int bytesRead = await input.ReadAsync(buffer.AsMemory(0, buffer.Length), ct);
-            if (bytesRead == 0) break;
-
-            await output.WriteAsync(buffer.AsMemory(0, bytesRead), ct);
-            totalBytesRead += bytesRead;
-            progress?.Report((double)totalBytesRead / totalSize);
+            using var part = File.OpenRead(path);
+            while (part.Position < part.Length)
+            {
+                int n = (int)Math.Min(buffer.Length, part.Length - part.Position);
+                await part.ReadExactlyAsync(copy.AsMemory(0, n), ct);
+                await original.ReadExactlyAsync(buffer.AsMemory(0, n), ct);
+                if (!buffer.AsSpan(0, n).SequenceEqual(copy.AsSpan(0, n)))
+                    throw new InvalidDataException(L("Conteúdo diferente", "Content mismatch") + " — " + path);
+                progress?.Invoke((double)original.Position / original.Length);
+            }
         }
-
-        return isoFileName;
+        if (original.Position != original.Length) throw new EndOfStreamException();
     }
 
-    public static void DeleteIso(string usbRoot, string isoFileName, Models.MediaType mediaType)
+    public static void Rename(StorageTarget target, GameEntry game, string title)
     {
-        string folder = mediaType == Models.MediaType.CD ? "CD" : "DVD";
-        string path = Path.Combine(usbRoot, folder, isoFileName);
-        if (File.Exists(path))
-            File.Delete(path);
-    }
-
-    public static void RenameIso(string usbRoot, string oldFileName, string newFileName, Models.MediaType mediaType)
-    {
-        string folder = mediaType == Models.MediaType.CD ? "CD" : "DVD";
-        string oldPath = Path.Combine(usbRoot, folder, oldFileName);
-        string newPath = Path.Combine(usbRoot, folder, newFileName);
-        if (File.Exists(oldPath))
-            File.Move(oldPath, newPath);
-    }
-
-    public static void DeleteChunks(string outputDir, string gameName, string gameId, byte chunkCount)
-    {
-        string crcHex = OplCrc32.ComputeHex(gameName);
-        for (int i = 0; i < chunkCount; i++)
-        {
-            string chunkName = $"ul.{crcHex}.{gameId}.{i:X2}";
-            string chunkPath = Path.Combine(outputDir, chunkName);
-            if (File.Exists(chunkPath))
-                File.Delete(chunkPath);
-        }
+        using var lease = target.Acquire();
+        GameFiles.Validate(title, game.GameId, !game.Direct);
+        var cfg = GameFiles.Child(target.Root, "ul.cfg");
+        var entries = UlCfgService.ReadAll(cfg);
+        if (!game.Direct && entries.Count(e => e.GameId == game.GameId &&
+            OplCrc32.Compute(e.DisplayName) == OplCrc32.Compute(game.DisplayName)) != 1)
+            throw new InvalidDataException(L("Partes compartilhadas ou ausentes.", "Shared or missing parts."));
+        var from = GameFiles.Paths(target.Root, game);
+        ValidateSelection(game, from);
+        var to = game.Direct
+            ? [GameFiles.Child(Path.GetDirectoryName(from[0])!, $"{game.GameId}.{title}.{game.Format.ToLowerInvariant()}")]
+            : GameFiles.Parts(target.Root, title, game.GameId, game.ChunkCount);
+        using var batch = new FileBatch();
+        MoveAll(batch, from, to);
+        if (!game.Direct) UlCfgService.RenameEntry(cfg, game.GameId, title, game);
+        batch.Commit();
     }
 
     public static void RenameChunks(string outputDir, string oldName, string newName, string gameId, byte chunkCount)
     {
-        string oldCrc = OplCrc32.ComputeHex(oldName);
-        string newCrc = OplCrc32.ComputeHex(newName);
+        GameFiles.Validate(newName, gameId, true);
+        using var batch = new FileBatch();
+        MoveAll(batch, GameFiles.Parts(outputDir, oldName, gameId, chunkCount),
+            GameFiles.Parts(outputDir, newName, gameId, chunkCount));
+        batch.Commit();
+    }
 
-        for (int i = 0; i < chunkCount; i++)
+    private static void ValidateSelection(GameEntry game, string[] paths)
+    {
+        if (game.Size != 0 && paths.Sum(p => new FileInfo(p).Length) != game.Size)
+            throw new IOException(L("Os arquivos mudaram. Atualize a lista.", "Files changed. Refresh the list."));
+    }
+
+    private static void MoveAll(FileBatch batch, string[] from, string[] to)
+    {
+        for (int i = 0; i < from.Length; i++)
         {
-            string oldChunk = Path.Combine(outputDir, $"ul.{oldCrc}.{gameId}.{i:X2}");
-            string newChunk = Path.Combine(outputDir, $"ul.{newCrc}.{gameId}.{i:X2}");
-            if (File.Exists(oldChunk))
-                File.Move(oldChunk, newChunk);
+            if (!File.Exists(from[i])) throw new FileNotFoundException(from[i]);
+            if (from[i] != to[i]) GameFiles.RequireFree(to[i]);
         }
+        for (int i = 0; i < from.Length; i++) batch.Move(from[i], to[i]);
+    }
+
+    public static void Delete(StorageTarget target, GameEntry game)
+    {
+        using var lease = target.Acquire();
+        var cfg = GameFiles.Child(target.Root, "ul.cfg");
+        var entries = UlCfgService.ReadAll(cfg);
+        if (!game.Direct && entries.Count(e => e.GameId == game.GameId &&
+            OplCrc32.Compute(e.DisplayName) == OplCrc32.Compute(game.DisplayName)) != 1)
+            throw new InvalidDataException(L("Partes compartilhadas ou ausentes.", "Shared or missing parts."));
+        var paths = GameFiles.Paths(target.Root, game);
+        ValidateSelection(game, paths);
+        string token = Guid.NewGuid().ToString("N");
+        var trash = paths.Select(p => p + ".ps2-delete-" + token).ToArray();
+        using var batch = new FileBatch();
+        MoveAll(batch, paths, trash);
+        if (!game.Direct) UlCfgService.DeleteEntry(cfg, game.GameId, game);
+        batch.Commit();
+        foreach (var path in trash) File.Delete(path);
     }
 }

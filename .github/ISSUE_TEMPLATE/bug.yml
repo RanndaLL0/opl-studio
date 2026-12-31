@@ -1,0 +1,30 @@
+name: Relatar uma falha
+description: Algo não funcionou no OPL Studio.
+title: "[Falha] "
+body:
+  - type: markdown
+    attributes:
+      value: Remova informações pessoais. Use exemplos fictícios e não anexe jogos ou saves.
+  - type: input
+    id: environment
+    attributes:
+      label: Versão do aplicativo, distribuição e pacote
+      placeholder: 1.4.0-beta.1, Fedora 44, RPM
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Dispositivo, sistema de arquivos e versão do OPL, se aplicável
+  - type: textarea
+    id: steps
+    attributes:
+      label: Passos para reproduzir
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: Resultado esperado e resultado observado
+    validations:
+      required: true

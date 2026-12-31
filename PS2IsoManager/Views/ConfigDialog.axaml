@@ -1,0 +1,16 @@
+<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:s="using:PS2IsoManager.Services" x:Class="PS2IsoManager.Views.ConfigDialog"
+        Width="580" Height="460" MinWidth="430" MinHeight="300" Title="CFG"
+        WindowStartupLocation="CenterOwner" Background="{DynamicResource BackgroundBrush}">
+    <Grid Margin="20" RowDefinitions="Auto,*,Auto,Auto" RowSpacing="14">
+        <TextBlock Name="Filename" FontSize="18" FontWeight="SemiBold"/>
+        <TextBox Grid.Row="1" Name="Editor" AcceptsReturn="True" TextWrapping="Wrap"
+                 FontFamily="{StaticResource MonoFont}" MaxLength="65536" ScrollViewer.VerticalScrollBarVisibility="Auto"/>
+        <TextBlock Grid.Row="2" Classes="muted" TextWrapping="Wrap"
+          Text="{s:Tr 'Use chave=valor. A cópia anterior fica em .cfg.bak. Jogos com o mesmo ID compartilham este arquivo.', 'Use key=value. The previous file is saved to .cfg.bak. Games with the same ID share this file.'}"/>
+        <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+            <Button Content="{s:Tr 'Cancelar', 'Cancel'}" Click="CancelClick"/>
+            <Button Classes="primary" Content="{s:Tr 'Salvar CFG', 'Save CFG'}" Click="SaveClick"/>
+        </StackPanel>
+    </Grid>
+</Window>

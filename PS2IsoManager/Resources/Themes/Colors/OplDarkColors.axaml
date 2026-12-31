@@ -1,0 +1,55 @@
+<ResourceDictionary xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <!-- Core Colors -->
+    <Color x:Key="BackgroundColor">#101829</Color>
+    <Color x:Key="PanelColor">#182541</Color>
+    <Color x:Key="AccentColor">#273E63</Color>
+    <Color x:Key="HighlightColor">#EF5672</Color>
+    <Color x:Key="TextColor">#EFF5FF</Color>
+    <Color x:Key="TextDimColor">#B5C6E2</Color>
+    <Color x:Key="BorderColor">#2D405F</Color>
+
+    <!-- Core Brushes -->
+    <SolidColorBrush x:Key="BackgroundBrush" Color="{StaticResource BackgroundColor}"/>
+    <SolidColorBrush x:Key="PanelBrush" Color="{StaticResource PanelColor}"/>
+    <SolidColorBrush x:Key="AccentBrush" Color="{StaticResource AccentColor}"/>
+    <SolidColorBrush x:Key="HighlightBrush" Color="{StaticResource HighlightColor}"/>
+    <SolidColorBrush x:Key="TextBrush" Color="{StaticResource TextColor}"/>
+    <SolidColorBrush x:Key="TextDimBrush" Color="{StaticResource TextDimColor}"/>
+    <SolidColorBrush x:Key="BorderBrush" Color="{StaticResource BorderColor}"/>
+
+    <!-- Extended Brushes -->
+    <SolidColorBrush x:Key="AccentTextBrush" Color="#B8D5FF"/>
+    <SolidColorBrush x:Key="TextVeryDimBrush" Color="#93AACD"/>
+    <SolidColorBrush x:Key="AccentDimBrush" Color="#334466"/>
+    <SolidColorBrush x:Key="SurfaceBrush" Color="#26395B"/>
+    <SolidColorBrush x:Key="DangerBrush" Color="#8B0000"/>
+    <SolidColorBrush x:Key="PanelTranslucentBrush" Color="#AA182541"/>
+    <SolidColorBrush x:Key="ChromeTextBrush" Color="#9999BB"/>
+    <SolidColorBrush x:Key="HighlightPressedBrush" Color="#C03050"/>
+    <SolidColorBrush x:Key="HoverOverlayBrush" Color="#22FFFFFF"/>
+    <SolidColorBrush x:Key="SubtleBorderBrush" Color="#11FFFFFF"/>
+    <SolidColorBrush x:Key="HighlightTintBrush" Color="#33EF5672"/>
+
+    <!-- Composite Brushes -->
+    <LinearGradientBrush x:Key="BackgroundOverlayBrush" StartPoint="0%,0%" EndPoint="0%,100%">
+        <GradientStop Color="#CC101829" Offset="0"/>
+        <GradientStop Color="#88101829" Offset="0.3"/>
+        <GradientStop Color="#88101829" Offset="0.7"/>
+        <GradientStop Color="#CC101829" Offset="1"/>
+    </LinearGradientBrush>
+
+    <!-- Title bar logo -->
+    <RadialGradientBrush x:Key="LogoBrush">
+        <GradientStop Color="{StaticResource AccentColor}" Offset="0"/>
+        <GradientStop Color="{StaticResource HighlightColor}" Offset="0.3"/>
+        <GradientStop Color="{StaticResource AccentColor}" Offset="0.5"/>
+        <GradientStop Color="{StaticResource PanelColor}" Offset="1"/>
+    </RadialGradientBrush>
+
+    <!-- Cover art glow -->
+    <DropShadowEffect x:Key="CoverGlowEffect" Color="{StaticResource HighlightColor}"
+                      Opacity="0.4" BlurRadius="24" OffsetX="0" OffsetY="0"/>
+
+</ResourceDictionary>

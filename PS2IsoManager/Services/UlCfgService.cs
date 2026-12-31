@@ -1,118 +1,159 @@
-using System.IO;
+using System.Text;
 using PS2IsoManager.Models;
+using static PS2IsoManager.Services.Language;
 
 namespace PS2IsoManager.Services;
+
+public sealed record Catalogue(List<GameEntry> Games, List<string> Errors);
 
 public static class UlCfgService
 {
     private const int RecordSize = 64;
-    private const byte UsbExtremeMagic = 0x08;
-
-    public static List<GameEntry> ReadAll(string ulCfgPath)
+    private static byte[] ReadBytes(string path)
     {
-        var entries = new List<GameEntry>();
-        if (!File.Exists(ulCfgPath))
-            return entries;
-
-        var data = File.ReadAllBytes(ulCfgPath);
-        int count = data.Length / RecordSize;
-
-        for (int i = 0; i < count; i++)
+        GameFiles.RejectLink(path);
+        try
         {
-            int offset = i * RecordSize;
-            var entry = ParseRecord(data, offset);
-            if (entry != null)
-                entries.Add(entry);
+            using var file = File.OpenRead(path);
+            if (file.Length > 16 * 1024 * 1024) throw new InvalidDataException("ul.cfg > 16 MiB");
+            byte[] data = new byte[file.Length];
+            file.ReadExactly(data);
+            return data;
         }
-
-        return entries;
+        catch (FileNotFoundException) { return []; }
     }
 
-    private static GameEntry? ParseRecord(byte[] data, int offset)
+    public static Catalogue Inspect(string path) => Parse(ReadBytes(path));
+
+    private static Catalogue Parse(byte[] data)
     {
-        if (offset + RecordSize > data.Length)
-            return null;
-
-        // 0x00: 32 bytes display name (ASCII, null-padded)
-        string displayName = System.Text.Encoding.ASCII.GetString(data, offset, 32).TrimEnd('\0');
-
-        // 0x20: 15 bytes "ul." + Game ID (null-padded)
-        string idField = System.Text.Encoding.ASCII.GetString(data, offset + 0x20, 15).TrimEnd('\0');
-        string gameId = idField.StartsWith("ul.") ? idField.Substring(3) : idField;
-
-        // 0x2F: 1 byte chunk count
-        byte chunkCount = data[offset + 0x2F];
-
-        // 0x30: 1 byte media type
-        byte mediaRaw = data[offset + 0x30];
-        var media = mediaRaw == (byte)MediaType.CD ? MediaType.CD : MediaType.DVD;
-
-        return new GameEntry
+        var result = new Catalogue([], []);
+        if (data.Length % RecordSize != 0)
+            result.Errors.Add(L("ul.cfg incompleto. Restaure um backup.", "Truncated ul.cfg. Restore a backup."));
+        for (int offset = 0; offset <= data.Length - RecordSize; offset += RecordSize)
         {
-            DisplayName = displayName,
-            GameId = gameId,
-            ChunkCount = chunkCount,
-            Media = media
-        };
-    }
-
-    public static void WriteAll(string ulCfgPath, List<GameEntry> entries)
-    {
-        using var fs = new FileStream(ulCfgPath, FileMode.Create, FileAccess.Write);
-        foreach (var entry in entries)
-        {
-            var record = BuildRecord(entry);
-            fs.Write(record, 0, record.Length);
+            var record = data.AsSpan(offset, RecordSize);
+            var title = Encoding.ASCII.GetString(record[..32]).TrimEnd('\0');
+            var startup = Encoding.ASCII.GetString(record.Slice(32, 15)).TrimEnd('\0');
+            var media = (MediaType)record[0x30];
+            if (!startup.StartsWith("ul.", StringComparison.Ordinal) || !GameFiles.ValidId(startup[3..]) ||
+                string.IsNullOrWhiteSpace(title) || title.Any(char.IsControl) || record[..32].ContainsAnyInRange((byte)128, byte.MaxValue) ||
+                record[0x2F] == 0 || media is not (MediaType.CD or MediaType.DVD))
+            {
+                result.Errors.Add(L("Registro inválido em ul.cfg", "Invalid ul.cfg record") + $" #{offset / RecordSize + 1}");
+                continue;
+            }
+            result.Games.Add(new GameEntry { DisplayName = title, GameId = startup[3..], ChunkCount = record[0x2F], Media = media });
         }
+        return result;
     }
 
-    public static void AppendEntry(string ulCfgPath, GameEntry entry)
+    public static List<GameEntry> ReadAll(string path) => RequireValid(Inspect(path));
+    private static List<GameEntry> RequireValid(Catalogue catalog)
     {
-        using var fs = new FileStream(ulCfgPath, FileMode.Append, FileAccess.Write);
-        var record = BuildRecord(entry);
-        fs.Write(record, 0, record.Length);
+        if (catalog.Errors.Count != 0) throw new InvalidDataException(string.Join("\n", catalog.Errors));
+        return catalog.Games;
     }
 
-    public static void DeleteEntry(string ulCfgPath, string gameId)
+    private static byte[] Record(GameEntry game)
     {
-        var entries = ReadAll(ulCfgPath);
-        entries.RemoveAll(e => e.GameId == gameId);
-        WriteAll(ulCfgPath, entries);
+        GameFiles.Validate(game.DisplayName, game.GameId, true);
+        if (game.Direct || game.ChunkCount == 0 || game.Media is not (MediaType.CD or MediaType.DVD))
+            throw new InvalidDataException("ul.cfg");
+        var data = new byte[RecordSize];
+        Encoding.ASCII.GetBytes(game.DisplayName, data);
+        Encoding.ASCII.GetBytes("ul." + game.GameId, data.AsSpan(32));
+        data[0x2F] = game.ChunkCount;
+        data[0x30] = (byte)game.Media;
+        data[0x35] = 8;
+        return data;
     }
 
-    public static void RenameEntry(string ulCfgPath, string gameId, string newName)
+    private static void Update(string path, Func<byte[], List<GameEntry>, byte[]> change)
     {
-        var entries = ReadAll(ulCfgPath);
-        var entry = entries.Find(e => e.GameId == gameId);
-        if (entry != null)
+        byte[] before = ReadBytes(path);
+        byte[] after = change(before, RequireValid(Parse(before)));
+        RequireValid(Parse(after));
+        using var batch = new FileBatch();
+        string Stage(byte[] bytes)
         {
-            entry.DisplayName = newName;
-            WriteAll(ulCfgPath, entries);
+            string temp = batch.TempFor(path);
+            using var output = File.OpenWrite(temp);
+            output.Write(bytes);
+            output.Flush(true);
+            return temp;
         }
+        string next = Stage(after);
+        if (File.Exists(path))
+        {
+            GameFiles.RejectLink(path + ".bak");
+            File.Move(Stage(before), path + ".bak", true);
+        }
+        if (!ReadBytes(path).AsSpan().SequenceEqual(before))
+            throw new IOException(L("ul.cfg mudou. Atualize a lista.", "ul.cfg changed. Refresh first."));
+        File.Move(next, path, true);
+        batch.Commit();
     }
 
-    private static byte[] BuildRecord(GameEntry entry)
+    public static List<GameEntry> PreviewRecovery(StorageTarget target)
     {
-        var record = new byte[RecordSize];
-
-        // 0x00: Display name (32 bytes, ASCII, null-padded)
-        var nameBytes = System.Text.Encoding.ASCII.GetBytes(entry.DisplayName);
-        Array.Copy(nameBytes, 0, record, 0, Math.Min(nameBytes.Length, 32));
-
-        // 0x20: "ul." + Game ID (15 bytes, null-padded)
-        string idField = "ul." + entry.GameId;
-        var idBytes = System.Text.Encoding.ASCII.GetBytes(idField);
-        Array.Copy(idBytes, 0, record, 0x20, Math.Min(idBytes.Length, 15));
-
-        // 0x2F: Chunk count
-        record[0x2F] = entry.ChunkCount;
-
-        // 0x30: Media type
-        record[0x30] = (byte)entry.Media;
-
-        // 0x35: USBExtreme magic
-        record[0x35] = UsbExtremeMagic;
-
-        return record;
+        var backup = GameFiles.Child(target.Root, "ul.cfg.bak");
+        var games = ReadAll(backup);
+        if (games.Count == 0 || games.SelectMany(g => GameFiles.Paths(target.Root, g)).Any(p => !File.Exists(p)))
+            throw new InvalidDataException(L("O backup está vazio ou faltam partes.", "Empty backup or missing parts."));
+        return games;
     }
+
+    public static void Recover(StorageTarget target, List<GameEntry> expected)
+    {
+        using var lease = target.Acquire();
+        var path = GameFiles.Child(target.Root, "ul.cfg");
+        var damaged = ReadBytes(path);
+        var backup = ReadBytes(path + ".bak");
+        var preview = PreviewRecovery(target);
+        if (Parse(damaged).Errors.Count == 0 || !preview.SelectMany(Record).SequenceEqual(expected.SelectMany(Record))
+            || !ReadBytes(path + ".bak").SequenceEqual(backup))
+            throw new IOException(L("O catálogo mudou.", "The catalogue changed."));
+        using var batch = new FileBatch();
+        string next = batch.TempFor(path);
+        using (var output = File.OpenWrite(next)) { output.Write(backup); output.Flush(true); }
+        File.Copy(path, path + ".damaged-" + Guid.NewGuid().ToString("N"));
+        File.Move(next, path, true);
+        batch.Commit();
+    }
+
+    public static void WriteAll(string path, List<GameEntry> entries) =>
+        Update(path, (_, _) => entries.SelectMany(Record).ToArray());
+
+    public static void AppendEntry(string path, GameEntry game) => Update(path, (bytes, list) =>
+    {
+        if (list.Any(g => g.GameId == game.GameId)) throw new IOException(L("ID duplicado", "Duplicate ID"));
+        return [..bytes, ..Record(game)];
+    });
+
+    private static int Find(List<GameEntry> games, string id, GameEntry? expected)
+    {
+        var matches = games.Select((g, i) => (g, i)).Where(pair => pair.g.GameId == id &&
+            (expected == null || pair.g.DisplayName == expected.DisplayName && pair.g.Media == expected.Media &&
+            pair.g.ChunkCount == expected.ChunkCount)).ToArray();
+        if (matches.Length != 1) throw new InvalidDataException(L("Registro ambíguo ou ausente.", "Ambiguous or missing record."));
+        return matches[0].i * RecordSize;
+    }
+
+    public static void DeleteEntry(string path, string id, GameEntry? expected = null) => Update(path, (bytes, list) =>
+    {
+        int offset = Find(list, id, expected);
+        return [..bytes.AsSpan(0, offset), ..bytes.AsSpan(offset + RecordSize)];
+    });
+
+    public static void RenameEntry(string path, string id, string title, GameEntry? expected = null) => Update(path, (bytes, list) =>
+    {
+        GameFiles.Validate(title, id, true);
+        int offset = Find(list, id, expected);
+        var next = bytes.ToArray();
+        var field = next.AsSpan(offset, 32);
+        field.Clear();
+        Encoding.ASCII.GetBytes(title, field);
+        return next;
+    });
 }

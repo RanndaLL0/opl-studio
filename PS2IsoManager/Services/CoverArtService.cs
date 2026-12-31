@@ -7,12 +7,13 @@ public class CoverArtService
 {
     private static readonly HttpClient Http = new()
     {
+        MaxResponseContentBufferSize = 12 * 1024 * 1024,
         Timeout = TimeSpan.FromSeconds(15)
     };
 
     static CoverArtService()
     {
-        Http.DefaultRequestHeaders.UserAgent.ParseAdd("PS2IsoManager/1.0");
+        Http.DefaultRequestHeaders.UserAgent.ParseAdd("OPLStudio/1.4");
     }
 
     // Base URL templates — {0} is replaced with the game ID variant
@@ -24,7 +25,8 @@ public class CoverArtService
 
     public static async Task<string?> DownloadCoverAsync(string gameId, string outputDir, IProgress<string>? status = null, CancellationToken ct = default)
     {
-        string artDir = Path.Combine(outputDir, "ART");
+        if (!GameFiles.ValidId(gameId)) return null;
+        string artDir = GameFiles.Child(outputDir, "ART");
         Directory.CreateDirectory(artDir);
 
         // Check if already exists
@@ -44,7 +46,7 @@ public class CoverArtService
 
                 string url = string.Format(sourceTemplate, variant);
                 bool isPng = url.EndsWith(".png", StringComparison.OrdinalIgnoreCase);
-                string savePath = Path.Combine(artDir, $"{gameId}_COV{(isPng ? ".png" : ".jpg")}");
+                string savePath = GameFiles.Child(artDir, $"{gameId}_COV{(isPng ? ".png" : ".jpg")}");
 
                 status?.Report($"Trying {variant}...");
 
@@ -88,13 +90,13 @@ public class CoverArtService
     {
         try
         {
-            using var response = await Http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct);
+            using var response = await Http.GetAsync(url, HttpCompletionOption.ResponseContentRead, ct);
             if (!response.IsSuccessStatusCode)
                 return null;
 
             // Verify it's actually an image (not an HTML error page)
             var contentType = response.Content.Headers.ContentType?.MediaType ?? "";
-            if (!contentType.StartsWith("image/"))
+            if (contentType is not ("image/jpeg" or "image/png"))
                 return null;
 
             var bytes = await response.Content.ReadAsByteArrayAsync(ct);
@@ -103,10 +105,16 @@ public class CoverArtService
             if (bytes.Length < 1024)
                 return null;
 
-            await File.WriteAllBytesAsync(savePath, bytes, ct);
+            using var batch = new FileBatch();
+            var temp = batch.TempFor(savePath);
+            await File.WriteAllBytesAsync(temp, bytes, ct);
+            ct.ThrowIfCancellationRequested();
+            batch.Move(temp, savePath);
+            batch.Commit();
             return savePath;
         }
-        catch
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
         {
             return null;
         }
@@ -114,14 +122,15 @@ public class CoverArtService
 
     public static string? FindExistingCover(string gameId, string outputDir)
     {
-        string artDir = Path.Combine(outputDir, "ART");
+        if (!GameFiles.ValidId(gameId)) return null;
+        string artDir = GameFiles.Child(outputDir, "ART");
         if (!Directory.Exists(artDir))
             return null;
 
         string[] suffixes = { "_COV.jpg", "_COV.png", "_COV.bmp", "_COV.jpeg" };
         foreach (var suffix in suffixes)
         {
-            string path = Path.Combine(artDir, gameId + suffix);
+            string path = GameFiles.Child(artDir, gameId + suffix);
             if (File.Exists(path))
                 return path;
         }
@@ -129,7 +138,8 @@ public class CoverArtService
         // Also try case-insensitive search for the game ID
         try
         {
-            var files = Directory.GetFiles(artDir, $"{gameId}_COV.*");
+            var options = new EnumerationOptions { MatchCasing = MatchCasing.CaseInsensitive };
+            var files = Directory.GetFiles(artDir, $"{gameId}_COV.*", options);
             if (files.Length > 0)
                 return files[0];
         }

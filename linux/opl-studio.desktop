@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=OPL Studio
+Comment=Manage and check a PS2 library for Open PS2 Loader
+Comment[pt_BR]=Organize e verifique sua biblioteca do PS2 para o Open PS2 Loader
+Exec=opl-studio
+Icon=opl-studio
+Terminal=false
+Categories=Utility;
+Keywords=PS2;OPL;ISO;USBExtreme;USBUtil;
+StartupWMClass=opl-studio

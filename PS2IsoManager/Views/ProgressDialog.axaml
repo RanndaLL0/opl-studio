@@ -1,0 +1,39 @@
+<Window x:Class="PS2IsoManager.Views.ProgressDialog"
+        xmlns="https://github.com/avaloniaui"
+        xmlns:s="using:PS2IsoManager.Services" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Processing..."
+        Width="530" Height="212"
+        WindowStartupLocation="CenterOwner"
+        SystemDecorations="None"
+        TransparencyLevelHint="Transparent"
+        Background="Transparent"
+        CanResize="False"
+        ShowInTaskbar="False">
+
+    <Border Background="{DynamicResource BackgroundBrush}" CornerRadius="8"
+            BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1"
+            BoxShadow="0 2 16 0 #99000000"
+            Margin="8">
+
+        <Grid Margin="24,20" RowDefinitions="Auto,Auto,Auto,*">
+
+            <TextBlock x:Name="MessageText" Grid.Row="0" Text="…"
+                       FontSize="15" FontWeight="SemiBold"
+                       TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis"
+                       Margin="0,0,0,12"/>
+
+            <ProgressBar x:Name="Progress" Grid.Row="1" Height="8"
+                         Minimum="0" Maximum="100" Value="0"
+                         Margin="0,0,0,8"/>
+
+            <TextBlock x:Name="PercentText" Grid.Row="2" Text="0%"
+                       FontSize="12" Foreground="{DynamicResource TextDimBrush}"
+                       HorizontalAlignment="Right"/>
+
+            <Button x:Name="CancelButton" Grid.Row="3" Content="{s:Tr 'Cancelar', 'Cancel'}" Foreground="White"
+                    HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                    Padding="16,6" Click="CancelButton_Click"
+                    Background="{DynamicResource DangerBrush}"/>
+        </Grid>
+    </Border>
+</Window>

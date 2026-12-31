@@ -12,7 +12,7 @@ public static class GameNameLookupService
 
     static GameNameLookupService()
     {
-        Http.DefaultRequestHeaders.UserAgent.ParseAdd("PS2IsoManager/1.0");
+        Http.DefaultRequestHeaders.UserAgent.ParseAdd("OPLStudio/1.4");
     }
 
     /// <summary>

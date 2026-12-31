@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.ranndall0.OPLStudio</id>
+  <name>OPL Studio</name>
+  <summary>Manage PS2 libraries for Open PS2 Loader</summary>
+  <summary xml:lang="pt-BR">Organize bibliotecas de PS2 para o Open PS2 Loader</summary>
+  <metadata_license>MIT</metadata_license>
+  <project_license>MIT</project_license>
+  <developer id="io.github.ranndall0"><name>RanndaLL0</name></developer>
+  <launchable type="desktop-id">opl-studio.desktop</launchable>
+  <description>
+    <p>Prepare and inspect PS2 game libraries on Linux. Review batches of ISO or ZSO images, compare each copy with the original and back up configuration files and virtual memory cards.</p>
+    <p xml:lang="pt-BR">Prepare e verifique bibliotecas de PS2 pelo Linux. Revise lotes de ISOs e ZSOs, compare cada cópia com o original e faça backup de configurações e cartões virtuais.</p>
+  </description>
+  <url type="homepage">https://ranndall0.github.io/opl-studio/</url>
+  <url type="bugtracker">https://github.com/RanndaLL0/opl-studio/issues</url>
+  <url type="vcs-browser">https://github.com/RanndaLL0/opl-studio</url>
+  <categories><category>Utility</category></categories>
+  <content_rating type="oars-1.1"/>
+  <releases><release version="1.4.0-beta.1" date="2026-12-31" type="development"/></releases>
+</component>

@@ -1,0 +1,56 @@
+<UserControl x:Class="PS2IsoManager.Views.GameDetailView"
+             xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:PS2IsoManager.ViewModels" xmlns:s="using:PS2IsoManager.Services" x:DataType="vm:MainViewModel">
+    <ScrollViewer>
+        <StackPanel x:Name="DetailContent" Margin="14" Spacing="8">
+            <Panel Height="170">
+                <Border Width="121" Background="{DynamicResource AccentBrush}" CornerRadius="6" ClipToBounds="True">
+                    <Panel>
+                        <Ellipse StrokeThickness="25" Stroke="{DynamicResource AccentTextBrush}" Height="80" Width="80" Opacity=".45"/>
+                        <Image Source="{Binding LargeCover}" Stretch="UniformToFill"/>
+                    </Panel>
+                </Border>
+                <Button Command="{Binding FavoriteCommand}" Content="{Binding SelectedGame.Star}" FontSize="17" Padding="9,5" VerticalAlignment="Top" HorizontalAlignment="Right"
+                        ToolTip.Tip="{s:Tr 'Favorito', 'Favorite'}"/>
+            </Panel>
+            <TextBlock Text="{Binding SelectedGame.DisplayName}" FontSize="18" FontWeight="SemiBold" TextWrapping="Wrap" TextAlignment="Center"/>
+            <TextBlock Text="{Binding SelectedGame.Subtitle}" Classes="muted" HorizontalAlignment="Center"/>
+            <Grid ColumnDefinitions="*,Auto" Margin="0,3">
+                <TextBlock Text="{Binding SelectedGame.Format}" FontWeight="SemiBold"/>
+                <TextBlock Grid.Column="1" Text="{Binding SelectedGame.FileSize}"/>
+            </Grid>
+            <Grid ColumnDefinitions="*,Auto" IsVisible="{Binding !SelectedGame.IsDirectIso}">
+                <TextBlock Text="CRC32" Classes="muted"/>
+                <TextBlock Grid.Column="1" Text="{Binding SelectedGame.CrcHex}" FontFamily="{StaticResource MonoFont}"/>
+            </Grid>
+            <TextBlock Text="{Binding SelectedGame.Issues}" TextWrapping="Wrap" IsVisible="{Binding SelectedGame.HasIssues}" Foreground="{DynamicResource AccentTextBrush}"/>
+            <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
+                <Button Content="{s:Tr 'Baixar capa', 'Get cover'}" Command="{Binding DownloadArtCommand}" HorizontalAlignment="Stretch"/>
+                <Button Grid.Column="1" Content="{s:Tr 'Artes locais', 'Local art'}" HorizontalAlignment="Stretch">
+                    <Button.Flyout>
+                        <MenuFlyout>
+                            <MenuItem Header="{s:Tr 'Capa local', 'Front cover'}" Command="{Binding ArtCommand}" CommandParameter="COV"/>
+                            <MenuItem Header="{s:Tr 'Contracapa', 'Back cover'}" Command="{Binding ArtCommand}" CommandParameter="COV2"/>
+                            <MenuItem Header="{s:Tr 'Fundo', 'Background'}" Command="{Binding ArtCommand}" CommandParameter="BG"/>
+                            <MenuItem Header="{s:Tr 'Logotipo', 'Logo'}" Command="{Binding ArtCommand}" CommandParameter="LGO"/>
+                            <MenuItem Header="{s:Tr 'Captura 1', 'Screenshot 1'}" Command="{Binding ArtCommand}" CommandParameter="SCR"/>
+                            <MenuItem Header="{s:Tr 'Captura 2', 'Screenshot 2'}" Command="{Binding ArtCommand}" CommandParameter="SCR2"/>
+                        </MenuFlyout>
+                    </Button.Flyout>
+                </Button>
+            </Grid>
+            <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
+                <Button Content="{s:Tr 'Renomear', 'Rename'}" Command="{Binding RenameGameCommand}" HorizontalAlignment="Stretch"/>
+                <Button Grid.Column="1" Content="{s:Tr 'Buscar título', 'Look up title'}" Command="{Binding LookupCommand}" HorizontalAlignment="Stretch"/>
+            </Grid>
+            <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
+                <Button Content="{Binding SelectedGame.ExportLabel}" Command="{Binding ExportCommand}" HorizontalAlignment="Stretch"/>
+                <Button Grid.Column="1" Content="{s:Tr 'Comparar', 'Compare'}" ToolTip.Tip="{s:Tr 'Comparar com a origem', 'Compare to source'}" Command="{Binding CompareCommand}" HorizontalAlignment="Stretch"/>
+            </Grid>
+            <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
+                <Button Content="{s:Tr 'Editar CFG', 'Edit CFG'}" Command="{Binding ConfigCommand}" HorizontalAlignment="Stretch"/>
+                <Button Grid.Column="1" Content="{s:Tr 'Excluir jogo', 'Delete game'}" Command="{Binding DeleteGameCommand}" Foreground="White" Background="{DynamicResource DangerBrush}" HorizontalAlignment="Stretch"/>
+            </Grid>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

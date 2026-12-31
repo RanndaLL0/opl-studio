@@ -1,184 +1,96 @@
-<p align="center">
-  <img src="images/banner.svg" alt="PS2 ISO Manager" width="600"/>
-</p>
+# OPL Studio para Linux
 
-<p align="center">
-  <strong>A modern replacement for USBUtil — split PS2 ISOs for OPL/USBExtreme with style.</strong>
-</p>
+[**Baixar 1.4.0 beta 1**](https://github.com/RanndaLL0/opl-studio/releases/tag/v1.4.0-beta.1) · [Site oficial](https://ranndall0.github.io/opl-studio/) · [English](docs/english.md) · [Formato USBExtreme](docs/usbextreme.md) · [Checklist de validação](docs/validation.md)
 
-<p align="center">
-  <a href="#features">Features</a> &bull;
-  <a href="#screenshot">Screenshot</a> &bull;
-  <a href="#installation">Installation</a> &bull;
-  <a href="#usage">Usage</a> &bull;
-  <a href="#how-it-works">How It Works</a> &bull;
-  <a href="#building">Building</a> &bull;
-  <a href="#license">License</a>
-</p>
+Gerenciador gratuito de bibliotecas do [Open PS2 Loader](https://github.com/ps2homebrew/Open-PS2-Loader). Organize imagens, prepare um pendrive ou cartão SD e verifique arquivos antes de usar o PS2. A importação, o diagnóstico e os backups funcionam offline.
 
----
+![Biblioteca do OPL Studio no Linux com dados de teste](images/linux-library.png)
 
-## What is this?
+Este projeto independente adapta o [PS2 ISO Manager de Imad Ali Mahović](https://github.com/imadali120/PS2IsoManager) para Avalonia e .NET 10. A edição Linux está em beta. Faça os primeiros testes com uma cópia da sua biblioteca. O mantenedor já realizou um teste em PS2 físico. A cobertura por dispositivo, formato e revisão do OPL ainda está sendo documentada.
 
-**PS2 ISO Manager** is a Windows desktop app that does what USBUtil does — but with a clean, modern UI inspired by [Open PS2 Loader (OPL)](https://github.com/ps2homebrew/Open-PS2-Loader). It splits PS2 ISO files into the USBExtreme/OPL format so you can load games from USB on a real PS2.
+## Instalar
 
-No more hunting for ancient, sketchy USBUtil downloads. This is open-source, built with .NET 8, and just works.
+Os [pacotes da beta pública](https://github.com/RanndaLL0/opl-studio/releases/tag/v1.4.0-beta.1) incluem o runtime .NET. Escolha apenas um formato compatível com seu sistema. No diretório do pacote, confira o arquivo com `sha256sum -c NOME_DO_PACOTE.sha256`. Os pacotes desta beta não são assinados.
 
-## Screenshot
+| Sistema | Comando na pasta do pacote |
+|---|---|
+| Fedora 44 x86-64 | `sudo dnf install ./opl-studio-1.4.0-0.2.beta1.fc44.x86_64.rpm` |
+| Debian ou Ubuntu x86-64 | `sudo apt install ./OPL-Studio-1.4.0-beta.1-linux-x64.deb` |
+| Flatpak | `flatpak install --user ./OPL-Studio-1.4.0-beta.1-linux-x64.flatpak` |
+| AppImage | `chmod +x OPL-Studio-1.4.0-beta.1-linux-x64.AppImage` e depois `./OPL-Studio-1.4.0-beta.1-linux-x64.AppImage` |
+| Portátil | Extraia o arquivo `.tar.gz` em uma pasta vazia e execute `./opl-studio/PS2IsoManager` |
 
-<p align="center">
-  <img src="images/main-window-new.png" alt="PS2 ISO Manager — Main Window" width="900" style="border-radius: 8px;"/>
-</p>
+O Flatpak usa o runtime `org.freedesktop.Platform//25.08`. Ele precisa de acesso a mídias removíveis em `/run/media` e `/media`. Para outras pastas, use o seletor de arquivos. A identificação do sistema de arquivos pode ser limitada pelo portal. Em caso de dúvida, escolha o perfil na revisão do lote. O aplicativo usa X11 ou XWayland.
 
-## Features
+## Preparar uma biblioteca
 
-- **Split PS2 ISOs** into 1 GiB chunks in OPL/USBExtreme format
-- **Auto-detect Game ID** by reading SYSTEM.CNF from the ISO (ISO9660 parsing)
-- **ul.cfg management** — add, delete, and rename games with proper binary record handling
-- **Cover art download** from the [ps2-covers](https://github.com/xlenore/ps2-covers) GitHub archive
-- **4 selectable themes** — OPL Dark, Midnight, Light, and Cosmic — switch at runtime, persisted across sessions
-- **Drag & drop** ISO files directly onto the window
-- **Keyboard shortcuts** — `Ctrl+A` add, `F2` rename, `Del` delete, `F5` refresh
-- **Remembers your folder** across sessions
-- **No external dependencies** — pure .NET 8 WPF, no NuGet packages needed
+1. Monte o dispositivo pelo gerenciador de arquivos do Linux. Em **Abrir pasta**, selecione a raiz, por exemplo `/run/media/usuario/PS2`. Também é possível preparar uma pasta local.
+2. Se a biblioteca já existe, execute **Diagnóstico** e **Backup de dados**. Salve o ZIP em outro dispositivo.
+3. Arraste ISOs ou ZSOs para a janela ou use **Importar jogos**. Revise o ID, o título e a mídia. A escolha de CD/DVD usa o tamanho como estimativa. Corrija-a quando necessário.
+4. Escolha o formato. O padrão mantém a comparação byte a byte ativada. O aplicativo copia um jogo por vez e mostra o resultado do lote. Cancelar interrompe o item em andamento e preserva os já concluídos.
+5. Execute **Diagnóstico** novamente e ejete o dispositivo pelo Linux antes de removê-lo.
 
-## Installation
+![Tela de revisão do lote](images/linux-import.png)
 
-### Option 1: Download Release
-Download the latest `.exe` from the [Releases](../../releases) page.
+### Qual formato escolher?
 
-> Requires [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/en-us/download/dotnet/8.0) installed.
+| Modo | Resultado |
+|---|---|
+| Automático | FAT32 e pastas de formato desconhecido usam o limite de 4 GiB menos 1 byte. Em exFAT ou compartilhamento CIFS reconhecido, a ISO permanece inteira. |
+| FAT32 | Divide ISOs que excedem o limite em partes de 1 GiB e registra o jogo em `ul.cfg`. |
+| ISO direta | Mantém a imagem inteira em `DVD/` ou `CD/`. O limite real de um volume FAT32 continua valendo. |
+| USBExtreme | Divide a ISO mesmo quando ela cabe inteira. Confira a sugestão de título ASCII de até 32 bytes. |
 
-### Option 2: Build from Source
-```bash
-git clone https://github.com/imadali120/PS2IsoManager.git
-cd PS2IsoManager
-dotnet run --project PS2IsoManager
-```
+O [suporte a exFAT no OPL](https://github.com/ps2homebrew/Open-PS2-Loader#usbmx4sioilink) começa na versão 1.2.0 beta rev1880. Confirme a versão instalada no console. O programa não formata nem desfragmenta o dispositivo.
 
-## Usage
+## Ferramentas
 
-1. **Select Folder** — Point to your USB drive or the folder where OPL looks for games (e.g. `F:\DVD`)
-2. **Add Game** — Pick a PS2 `.iso` file. The app will:
-   - Extract the Game ID from `SYSTEM.CNF` automatically
-   - Ask you for a display name (max 32 characters)
-   - Split the ISO into 1 GiB chunks with a progress bar
-   - Register the game in `ul.cfg`
-3. **Download Art** — Fetches cover art and saves it to `ART/{GAME_ID}_COV.jpg` (OPL format)
-4. **Rename / Delete** — Right from the detail panel or keyboard shortcuts
-5. **Plug USB into PS2** — Boot OPL, your games show up
+- Pesquise por nome ou ID, alterne entre lista e grade, marque favoritos e filtre por mídia, formato, capas ou alertas. **Exportar CSV** usa os resultados visíveis.
+- **Copiar ISOs e ZSOs** abre uma segunda biblioteca e mostra os arquivos diretos do filtro atual para revisão. O programa não apaga os jogos da origem nem espelha exclusões.
+- **Exportar ISO** reúne partes USBExtreme ou descompacta ZSO. **Exportar ZSO** comprime uma ISO com setores de 2048 bytes usando LZ4. Escolha um arquivo novo. Para levar um ZSO grande a FAT32, exporte-o como ISO em uma pasta compatível e importe a ISO.
+- **Comparar** lê o original e a cópia. Para USBExtreme escolha a ISO original, para ZSO escolha o ZSO original. O CRC mostrado nos jogos divididos é calculado sobre o nome.
+- **Artes locais** importa capa, contracapa, fundo, logotipo e capturas em PNG redimensionado. Artes existentes são preservadas. **Baixar capas** busca as ausentes no [ps2-covers](https://github.com/xlenore/ps2-covers). **Buscar título** consulta o PSX Data Center. Essas consultas enviam o ID do jogo ao serviço escolhido.
+- **Editar CFG** abre o arquivo de texto do jogo em `CFG/`. Revise os valores para a versão do OPL antes de salvar. A cópia anterior fica em `.cfg.bak`. A edição é por ID e afeta jogos que compartilham aquele ID.
 
-### Drag & Drop
-Just drag `.iso` files onto the window. Multiple files supported.
+### Segurança e recuperação
 
-## How It Works
+O backup ZIP contém `ul.cfg`, a cópia anterior e os arquivos diretamente em `CFG/` e `VMC/`, quando presentes. As imagens, as partes e as artes precisam de cópia separada. **Excluir jogo** remove os arquivos do jogo de modo permanente após confirmação. Restaurar o catálogo sozinho não recupera jogos excluídos.
 
-### USBExtreme / OPL Format
+Antes de substituir um catálogo existente, o aplicativo grava `ul.cfg.bak`. Um índice inválido bloqueia edições. Em **Diagnóstico**, se o backup for legível e as partes existirem, é possível revisar os registros e confirmar a restauração. O arquivo danificado é mantido com sufixo `.damaged-…`. Interrupções de energia e remoção física durante a gravação podem deixar arquivos pendentes. Confira o relatório e preserve os originais antes de tentar reparar.
 
-OPL loads games from USB using a specific format:
+**Atalhos** — Ctrl+O importa jogos, F5 atualiza, F2 renomeia e Ctrl+Delete solicita exclusão. As preferências e o último erro ficam em `$XDG_DATA_HOME/PS2IsoManager/`, normalmente `~/.local/share/PS2IsoManager/`. Revise os caminhos pessoais no log antes de compartilhá-lo.
 
-| Component | Description |
-|-----------|-------------|
-| `ul.cfg` | Binary file with 64-byte records for each game |
-| `ul.{CRC32}.{GAME_ID}.XX` | Split chunk files (1 GiB each) |
-| `ART/{GAME_ID}_COV.jpg` | Cover art (optional) |
+## Compilar e testar
 
-### ul.cfg Record Layout (64 bytes)
-
-| Offset | Size | Field |
-|--------|------|-------|
-| `0x00` | 32 | Display name (ASCII, null-padded) |
-| `0x20` | 15 | `ul.` + Game ID (null-padded) |
-| `0x2F` | 1 | Number of chunk files |
-| `0x30` | 1 | Media type (`0x12` = CD, `0x14` = DVD) |
-| `0x35` | 1 | `0x08` (USBExtreme magic byte) |
-
-### OPL CRC32
-
-OPL uses a **non-standard CRC32** for naming chunk files. The key differences from standard CRC32:
-
-- Polynomial: `0x04C11DB7`
-- **Inverted branching**: XOR when MSB is *not* set (opposite of normal)
-- Table indexed with `table[255 - i]` instead of `table[i]`
-- Processes `strlen(name) + 1` bytes from a 32-byte null-padded buffer
-
-This must match exactly or OPL won't find your games.
-
-### ISO9660 Game ID Extraction
-
-The app reads the ISO's Primary Volume Descriptor (sector 16), navigates the root directory to find `SYSTEM.CNF`, and parses the `BOOT2` line to extract the game ID:
-
-```
-BOOT2 = cdrom0:\SLUS_202.65;1
-                 ^^^^^^^^^^^
-                 Game ID extracted
-```
-
-## Project Structure
-
-```
-PS2IsoManager/
-├── Models/
-│   ├── GameEntry.cs              # Game record model
-│   └── MediaType.cs              # CD (0x12) / DVD (0x14) enum
-├── Services/
-│   ├── OplCrc32.cs               # OPL's non-standard CRC32
-│   ├── UlCfgService.cs           # ul.cfg binary read/write
-│   ├── IsoSplitterService.cs     # Async ISO chunking with progress
-│   ├── Iso9660Reader.cs          # ISO9660 → SYSTEM.CNF → Game ID
-│   ├── CoverArtService.cs        # Cover art downloader
-│   └── ThemeManager.cs           # Runtime theme switching + persistence
-├── ViewModels/
-│   ├── ViewModelBase.cs          # INotifyPropertyChanged
-│   ├── RelayCommand.cs           # ICommand implementation
-│   ├── MainViewModel.cs          # App logic and commands
-│   └── GameEntryViewModel.cs     # Per-game UI wrapper
-├── Views/
-│   ├── GameListView.xaml         # OPL-style game list
-│   ├── GameDetailView.xaml       # Cover art + metadata panel
-│   └── ProgressDialog.xaml       # Split progress with cancel
-├── Converters/                   # WPF value converters
-├── Resources/Themes/
-│   ├── BaseStyles.xaml           # Shared styles (all themes)
-│   └── Colors/                   # Per-theme color palettes
-│       ├── OplDarkColors.xaml
-│       ├── MidnightColors.xaml
-│       ├── LightColors.xaml
-│       └── CosmicColors.xaml
-├── MainWindow.xaml               # Shell with custom chrome
-└── App.xaml                      # Entry point + theme loading
-```
-
-## Building
-
-**Requirements:** [.NET 8 SDK](https://dotnet.microsoft.com/en-us/download/dotnet/8.0)
+Use o SDK .NET 10. Execute na pasta que contém a solução e os arquivos Avalonia desta edição.
 
 ```bash
-# Build
-dotnet build
-
-# Run
+dotnet restore
+dotnet test -c Release
 dotnet run --project PS2IsoManager
-
-# Publish single-file exe
-dotnet publish PS2IsoManager/PS2IsoManager.csproj -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -o publish
+# Diagnóstico sem interface ou gravação
+dotnet run --project PS2IsoManager -- --check /caminho/da/biblioteca
 ```
 
-## Keyboard Shortcuts
+O diagnóstico retorna 0 sem ocorrências, 1 com ocorrências e 2 se não conseguir ler o destino. O teste de divisão grava temporariamente pouco mais de 1 GiB. Para rodar apenas os testes menores use `dotnet test --filter 'Category!=Large'`.
 
-| Key | Action |
-|-----|--------|
-| `Ctrl+A` | Add Game |
-| `F2` | Rename selected game |
-| `Delete` | Delete selected game |
-| `F5` | Refresh game list |
+| Comando | Requisitos adicionais |
+|---|---|
+| `./linux/install.sh` | Instala o aplicativo no perfil do usuário. Para remover, use `./linux/install.sh --uninstall`. |
+| `./linux/build-rpm.sh` | rpm-build |
+| `./linux/package.sh portable` | tar e gzip |
+| `./linux/package.sh deb` | ar, tar e gzip |
+| `./linux/package.sh appimage` | appimagetool |
+| `./linux/package.sh flatpak` | Flatpak e org.freedesktop.Platform//25.08 |
 
-## Acknowledgments
+Os scripts geram pacotes para a arquitetura da máquina. A validação local foi feita em x86-64. O workflow em `.github/workflows/linux.yml` testa o código e gera artefatos sem publicar uma versão pública.
 
-- [Open PS2 Loader](https://github.com/ps2homebrew/Open-PS2-Loader) — the homebrew loader this tool targets
-- [ps2-covers](https://github.com/xlenore/ps2-covers) — PS2 cover art archive
-- USBUtil / Tihwin — reference implementations for the USBExtreme format
+## Participar da beta
 
-## License
+[Relate uma falha](https://github.com/RanndaLL0/opl-studio/issues/new/choose) com a distribuição Linux, o pacote escolhido, o tipo de dispositivo e o resultado esperado. Remova informações pessoais dos registros. Use dados fictícios para demonstrar problemas.
 
-MIT License — do whatever you want with it.
+[Histórico de versões](CHANGELOG.md) · [Como contribuir](CONTRIBUTING.md)
+
+## Créditos e licença
+
+[Licença MIT](LICENSE). Agradecimentos ao projeto original, ao Open PS2 Loader, à comunidade de preservação do PS2 e aos mantenedores do Avalonia e K4os.Compression.LZ4.

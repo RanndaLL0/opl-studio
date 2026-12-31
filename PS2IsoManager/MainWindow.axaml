@@ -1,0 +1,190 @@
+<Window x:Class="PS2IsoManager.MainWindow"
+        xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:PS2IsoManager.ViewModels"
+        xmlns:s="using:PS2IsoManager.Services" xmlns:views="using:PS2IsoManager.Views"
+        x:DataType="vm:MainViewModel"
+        Title="OPL Studio"
+        Icon="/app-icon.png"
+        Width="1180" Height="700"
+        MinWidth="976" MinHeight="500"
+        WindowStartupLocation="CenterScreen"
+        SystemDecorations="None"
+        TransparencyLevelHint="Transparent"
+        Background="Transparent"
+        DragDrop.AllowDrop="True">
+
+    <Window.DataContext>
+        <vm:MainViewModel/>
+    </Window.DataContext>
+
+    <Window.KeyBindings>
+        <KeyBinding Gesture="Ctrl+Delete" Command="{Binding DeleteGameCommand}"/>
+        <KeyBinding Gesture="F2" Command="{Binding RenameGameCommand}"/>
+        <KeyBinding Gesture="F5" Command="{Binding RefreshCommand}"/>
+        <KeyBinding Gesture="Ctrl+O" Command="{Binding AddGameCommand}"/>
+    </Window.KeyBindings>
+
+    <Panel>
+        <Border x:Name="RootBorder" Background="{DynamicResource BackgroundBrush}" CornerRadius="8"
+                BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" ClipToBounds="True">
+            <Grid RowDefinitions="40,*,30">
+
+                <!-- Custom Title Bar -->
+                <Border Grid.Row="0" Background="{DynamicResource PanelBrush}"
+                        PointerPressed="TitleBar_PointerPressed">
+                    <Grid>
+                        <StackPanel Orientation="Horizontal" Margin="12,0">
+                            <Image Width="24" Height="24" Margin="0,0,8,0" Source="/app-icon.png"/>
+                            <TextBlock Text="OPL Studio" VerticalAlignment="Center"
+                                       FontSize="14" FontWeight="SemiBold"/>
+                        </StackPanel>
+
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,0,4,0">
+                            <Button Classes="chrome" Click="MinimizeButton_Click" ToolTip.Tip="{s:Tr 'Minimizar', 'Minimize'}">
+                                <Path Data="M0,5.5 H10"/>
+                            </Button>
+                            <Button Classes="chrome" Click="MaximizeButton_Click" ToolTip.Tip="{s:Tr 'Maximizar', 'Maximize'}">
+                                <Path x:Name="MaxIcon" Data="M0.5,0.5 H9.5 V9.5 H0.5 Z"/>
+                            </Button>
+                            <Button Classes="chrome close" Click="CloseButton_Click" ToolTip.Tip="{s:Tr 'Fechar', 'Close'}">
+                                <Path Data="M0,0 L10,10 M10,0 L0,10"/>
+                            </Button>
+                        </StackPanel>
+                    </Grid>
+                </Border>
+
+
+                <Grid Grid.Row="1" ColumnDefinitions="206,*" IsEnabled="{Binding !IsBusy}">
+                    <Border Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,1,0">
+                        <Grid Margin="12,12" RowDefinitions="*,Auto">
+                            <ScrollViewer>
+                                <StackPanel Spacing="4">
+                                    <Button Classes="nav" Command="{Binding SelectFolderCommand}">
+                            <StackPanel Orientation="Horizontal" Spacing="11">
+                                <Path Data="M1,4 H7 L9,6 H17 V16 H1 Z M1,8 H17" Width="18" Height="18" StrokeThickness="1.5" Stroke="{DynamicResource AccentTextBrush}"/>
+                                <TextBlock Text="{s:Tr 'Abrir pasta', 'Open folder'}" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
+                                    <StackPanel x:Name="Devices"/>
+                                    <Button Classes="nav" Command="{Binding VerifyCommand}">
+                            <StackPanel Orientation="Horizontal" Spacing="11">
+                                <Path Data="M8,1 A7,7 0 1 1 7.9,1 M5,8 L7,10 11,6 M13,13 L17,17" Width="18" Height="18" StrokeThickness="1.5" Stroke="{DynamicResource AccentTextBrush}"/>
+                                <TextBlock Text="{s:Tr 'Diagnóstico', 'Diagnostics'}" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
+                                    <Button Classes="nav" Command="{Binding DownloadAllArtCommand}">
+                            <StackPanel Orientation="Horizontal" Spacing="11">
+                                <Path Data="M2,2 H16 V16 H2 Z M2,14 L7,8 10,11 13,9 16,12 M11,5 H13 V7 H11 Z" Width="18" Height="18" StrokeThickness="1.5" Stroke="{DynamicResource AccentTextBrush}"/>
+                                <TextBlock Text="{s:Tr 'Baixar capas', 'Get covers'}" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
+                                    <Button Classes="nav" Command="{Binding SyncCommand}">
+                            <StackPanel Orientation="Horizontal" Spacing="11">
+                                <Path Data="M1,5 H16 L12,1 M16,5 L12,9 M17,13 H2 L6,9 M2,13 L6,17" Width="18" Height="18" StrokeThickness="1.5" Stroke="{DynamicResource AccentTextBrush}"/>
+                                <TextBlock Text="{s:Tr 'Copiar ISOs e ZSOs', 'Copy ISO and ZSO'}" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
+                                    <Button Classes="nav" Command="{Binding BackupCommand}">
+                            <StackPanel Orientation="Horizontal" Spacing="11">
+                                <Path Data="M2,7 H16 V16 H2 Z M1,3 H17 V7 H1 Z M6,10 H12" Width="18" Height="18" StrokeThickness="1.5" Stroke="{DynamicResource AccentTextBrush}"/>
+                                <TextBlock Text="{s:Tr 'Backup de dados', 'Back up data'}" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
+                                    <Button Classes="nav" Command="{Binding CsvCommand}">
+                            <StackPanel Orientation="Horizontal" Spacing="11">
+                                <Path Data="M2,2 H16 V16 H2 Z M2,7 H16 M2,11 H16 M7,7 V16" Width="18" Height="18" StrokeThickness="1.5" Stroke="{DynamicResource AccentTextBrush}"/>
+                                <TextBlock Text="{s:Tr 'Exportar CSV', 'Export CSV'}" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
+                                    <Border Height="1" Background="{DynamicResource BorderBrush}" Margin="10,10"/>
+                                    <Button Classes="nav" Content="{s:Tr 'Aparência', 'Appearance'}">
+                                        <Button.Flyout>
+                                            <MenuFlyout>
+                                                <MenuItem Header="OPL Dark" Click="ThemeMenuItem_Click" Tag="OplDark"/>
+                                                <MenuItem Header="Midnight" Click="ThemeMenuItem_Click" Tag="Midnight"/>
+                                                <MenuItem Header="Light" Click="ThemeMenuItem_Click" Tag="Light"/>
+                                                <MenuItem Header="Cosmic" Click="ThemeMenuItem_Click" Tag="Cosmic"/>
+                                            </MenuFlyout>
+                                        </Button.Flyout>
+                                    </Button>
+                                    <Button Classes="nav" Content="{s:Tr 'Idioma · English', 'Language · Português'}" Click="SwitchLanguage"/>
+                                    <Button Classes="nav" Content="{s:Tr 'Sobre o OPL Studio', 'About OPL Studio'}" Click="ShowAbout"/>
+                                </StackPanel>
+                            </ScrollViewer>
+                            <StackPanel Grid.Row="1" Margin="8,10" Spacing="8" IsVisible="{Binding HasUsbPath}">
+                                <TextBlock Text="{Binding DeviceName}" FontWeight="SemiBold" TextWrapping="Wrap" MaxLines="3" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding UsbPath}"/>
+                                <ProgressBar Value="{Binding UsedPercent}" Background="{DynamicResource SurfaceBrush}"/>
+                                <TextBlock Classes="muted" Text="{Binding DeviceSpace}" TextWrapping="Wrap"/>
+                                <TextBlock Text="{Binding DeviceState}" Foreground="{DynamicResource AccentTextBrush}" FontSize="12"/>
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+                    <Grid Grid.Column="1" Margin="22,16,22,18" RowDefinitions="Auto,Auto,*" RowSpacing="16">
+                        <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="10">
+                            <StackPanel Spacing="4">
+                                <TextBlock Text="{s:Tr 'Biblioteca', 'Library'}" FontSize="26" FontWeight="SemiBold"/>
+                                <TextBlock Classes="muted" Text="{Binding LibrarySummary}"/>
+                            </StackPanel>
+                            <Button Grid.Column="1" Content="{s:Tr 'Atualizar', 'Refresh'}" ToolTip.Tip="F5" Command="{Binding RefreshCommand}" VerticalAlignment="Center"/>
+                            <Button Grid.Column="2" Content="{s:Tr '+  Importar jogos', '+  Import games'}" Classes="primary" ToolTip.Tip="Ctrl+O" Command="{Binding AddGameCommand}" VerticalAlignment="Center"/>
+                        </Grid>
+                        <Grid Grid.Row="1" ColumnDefinitions="*,150,132,Auto" ColumnSpacing="10" IsEnabled="{Binding HasUsbPath}">
+                            <TextBox Watermark="{s:Tr 'Buscar por título ou ID', 'Search by title or ID'}" Text="{Binding Query, Mode=TwoWay}" VerticalContentAlignment="Center"/>
+                            <ComboBox Grid.Column="1" ItemsSource="{Binding Filters}" SelectedIndex="{Binding FilterIndex, Mode=TwoWay}" HorizontalAlignment="Stretch" ToolTip.Tip="{s:Tr 'Filtrar', 'Filter'}"/>
+                            <ComboBox Grid.Column="2" ItemsSource="{Binding Sorts}" SelectedIndex="{Binding SortIndex, Mode=TwoWay}" HorizontalAlignment="Stretch" ToolTip.Tip="{s:Tr 'Ordenar', 'Sort'}"/>
+                            <Button Grid.Column="3" Click="ToggleLayout" ToolTip.Tip="{s:Tr 'Lista ou grade', 'List or grid'}">
+                                <Path Width="16" Height="16" Data="M1,1 H6 V6 H1 Z M10,1 H15 V6 H10 Z M1,10 H6 V15 H1 Z M10,10 H15 V15 H10 Z" StrokeThickness="1.6" Stroke="{DynamicResource TextBrush}"/>
+                            </Button>
+                        </Grid>
+                        <Grid Grid.Row="2" ColumnDefinitions="*,Auto" ColumnSpacing="14" IsVisible="{Binding HasGames}">
+                            <views:GameListView/>
+                            <Border Grid.Column="1" IsVisible="{Binding HasSelectedGame}" Width="284" Background="{DynamicResource PanelBrush}" CornerRadius="10" ClipToBounds="True">
+                                <views:GameDetailView/>
+                            </Border>
+                        </Grid>
+                        <StackPanel Grid.Row="2" IsVisible="{Binding !HasGames}" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="12">
+                            <Panel Width="142" Height="142" Margin="0,0,0,14">
+                                <Ellipse Stroke="{DynamicResource AccentBrush}" StrokeThickness="2"/>
+                                <Ellipse Margin="6" StrokeThickness="48">
+                                    <Ellipse.Stroke>
+                                        <LinearGradientBrush StartPoint="0%,25%" EndPoint="100%,75%">
+                                            <GradientStop Color="#4565A8" Offset="0"/>
+                                            <GradientStop Color="#ABDEFC" Offset=".31"/>
+                                            <GradientStop Color="#698CCD" Offset=".42"/>
+                                            <GradientStop Color="#4261A1" Offset=".62"/>
+                                            <GradientStop Color="#EE90B7" Offset=".85"/>
+                                            <GradientStop Color="#A3C3F5" Offset="1"/>
+                                        </LinearGradientBrush>
+                                    </Ellipse.Stroke>
+                                </Ellipse>
+                                <Ellipse Margin="13" Stroke="#55FFFFFF"/>
+                                <Ellipse Margin="17" Stroke="#44FFFFFF"/>
+                                <Ellipse Margin="47" Stroke="#77FFFFFF"/>
+                                <Ellipse Margin="58" Stroke="{DynamicResource AccentTextBrush}" StrokeThickness="2"/>
+                            </Panel>
+                            <TextBlock Text="{Binding EmptyTitle}" FontWeight="SemiBold" FontSize="21" HorizontalAlignment="Center"/>
+                            <TextBlock Text="{Binding EmptyHint}" Foreground="{DynamicResource TextDimBrush}" HorizontalAlignment="Center"/>
+                            <Button Content="{s:Tr 'Escolher pasta', 'Choose folder'}" Classes="primary" Command="{Binding SelectFolderCommand}" Margin="0,10,0,0" HorizontalAlignment="Center" IsVisible="{Binding !HasUsbPath}"/>
+                        </StackPanel>
+                    </Grid>
+                </Grid>
+                <Grid Grid.Row="2" Background="{DynamicResource PanelBrush}" ColumnDefinitions="*,Auto">
+                    <TextBlock Margin="18,0" Classes="muted" Text="{Binding StatusText}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding StatusText}"/>
+                    <TextBlock Grid.Column="1" Margin="12,0" Classes="muted" Text="v1.4.0  ·  Beta 1" VerticalAlignment="Center"/>
+                </Grid>
+            </Grid>
+        </Border>
+        <!-- Resize handles (the window has no system decorations) -->
+        <Grid x:Name="ResizeHandles" RowDefinitions="6,*,6" ColumnDefinitions="6,*,6">
+            <Border Grid.Row="0" Grid.Column="0" Background="Transparent" Cursor="TopLeftCorner" Tag="NorthWest" PointerPressed="ResizeHandle_PointerPressed"/>
+            <Border Grid.Row="0" Grid.Column="1" Background="Transparent" Cursor="TopSide" Tag="North" PointerPressed="ResizeHandle_PointerPressed"/>
+            <Border Grid.Row="0" Grid.Column="2" Background="Transparent" Cursor="TopRightCorner" Tag="NorthEast" PointerPressed="ResizeHandle_PointerPressed"/>
+            <Border Grid.Row="1" Grid.Column="0" Background="Transparent" Cursor="LeftSide" Tag="West" PointerPressed="ResizeHandle_PointerPressed"/>
+            <Border Grid.Row="1" Grid.Column="2" Background="Transparent" Cursor="RightSide" Tag="East" PointerPressed="ResizeHandle_PointerPressed"/>
+            <Border Grid.Row="2" Grid.Column="0" Background="Transparent" Cursor="BottomLeftCorner" Tag="SouthWest" PointerPressed="ResizeHandle_PointerPressed"/>
+            <Border Grid.Row="2" Grid.Column="1" Background="Transparent" Cursor="BottomSide" Tag="South" PointerPressed="ResizeHandle_PointerPressed"/>
+            <Border Grid.Row="2" Grid.Column="2" Background="Transparent" Cursor="BottomRightCorner" Tag="SouthEast" PointerPressed="ResizeHandle_PointerPressed"/>
+        </Grid>
+    </Panel>
+</Window>

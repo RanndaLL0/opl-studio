@@ -1,0 +1,14 @@
+name: Sugerir uma melhoria
+description: Descreva o que você gostaria de fazer.
+title: "[Ideia] "
+body:
+  - type: textarea
+    id: goal
+    attributes:
+      label: O que você quer fazer com sua biblioteca?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Como o OPL Studio poderia ajudar?

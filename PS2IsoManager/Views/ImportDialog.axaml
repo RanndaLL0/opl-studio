@@ -1,0 +1,53 @@
+<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:s="using:PS2IsoManager.Services" xmlns:vm="using:PS2IsoManager.ViewModels"
+        x:Class="PS2IsoManager.Views.ImportDialog" x:DataType="vm:ImportPlan"
+        Width="910" Height="540" MinWidth="750" MinHeight="390"
+        Title="{s:Tr 'Revisar importação', 'Review import'}" WindowStartupLocation="CenterOwner"
+        Background="{DynamicResource BackgroundBrush}">
+    <Grid Margin="24" RowDefinitions="Auto,Auto,Auto,*,Auto,Auto" RowSpacing="12">
+        <Grid ColumnDefinitions="*,Auto">
+            <StackPanel>
+                <TextBlock FontSize="22" FontWeight="SemiBold" Text="{s:Tr 'Revisar importação', 'Review import'}"/>
+                <TextBlock Margin="0,6" Foreground="{DynamicResource TextDimBrush}" Text="{Binding Target}" TextTrimming="CharacterEllipsis"/>
+            </StackPanel>
+            <ComboBox Grid.Column="1" Width="165" ItemsSource="{Binding Modes}" SelectedIndex="{Binding Mode, Mode=TwoWay}"/>
+        </Grid>
+        <TextBlock Grid.Row="1" TextWrapping="Wrap" Foreground="{DynamicResource TextDimBrush}"
+          Text="{s:Tr 'Confira os títulos e a mídia. Imagens sem ID interno exigem seleção manual. O modo automático usa FAT32 em pastas desconhecidas.', 'Check titles and media. Select images with no internal ID manually. Automatic mode assumes FAT32 for unknown folders.'}"/>
+        <Grid Grid.Row="2" ColumnDefinitions="38,*,124,92,86,136" Margin="6,0,16,0" ColumnSpacing="6">
+            <TextBlock Grid.Column="1" Text="{s:Tr 'Título e arquivo', 'Title and file'}"/>
+            <TextBlock Grid.Column="2" Text="ID"/>
+            <TextBlock Grid.Column="3" Text="{s:Tr 'Mídia', 'Media'}"/>
+            <TextBlock Grid.Column="4" Text="{s:Tr 'Tamanho', 'Size'}"/>
+            <TextBlock Grid.Column="5" Text="{s:Tr 'Destino', 'Destination'}"/>
+        </Grid>
+        <ScrollViewer Grid.Row="3">
+            <ItemsControl ItemsSource="{Binding Items}">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:ImportItem">
+                        <Grid ColumnDefinitions="38,*,124,92,86,136" ColumnSpacing="6" Margin="6,4,16,8">
+                            <CheckBox IsChecked="{Binding Include, Mode=TwoWay}"/>
+                            <StackPanel Grid.Column="1">
+                                <TextBox Text="{Binding Title, Mode=TwoWay}"/>
+                                <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" FontSize="11" Margin="2,3,0,0"
+                                           Foreground="{DynamicResource TextDimBrush}" ToolTip.Tip="{Binding SourcePath}"/>
+                            </StackPanel>
+                            <TextBox Grid.Column="2" Text="{Binding Id, Mode=TwoWay}" MaxLength="11" VerticalAlignment="Top"/>
+                            <ComboBox Grid.Column="3" SelectedIndex="{Binding MediaIndex, Mode=TwoWay}" HorizontalAlignment="Stretch" VerticalAlignment="Top">
+                                <ComboBoxItem>CD</ComboBoxItem><ComboBoxItem>DVD</ComboBoxItem>
+                            </ComboBox>
+                            <TextBlock Grid.Column="4" Text="{Binding SizeText}" FontSize="12" Margin="0,9,0,0"/>
+                            <TextBlock Grid.Column="5" Text="{Binding Action}" TextWrapping="Wrap" FontSize="13" Margin="0,9,0,0" FontWeight="SemiBold"/>
+                        </Grid>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </ScrollViewer>
+        <CheckBox Grid.Row="4" IsChecked="{Binding Verify, Mode=TwoWay}" Content="{s:Tr 'Comparar cada cópia com a origem', 'Compare each copy with the original'}"/>
+        <Grid Grid.Row="5" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="10">
+            <TextBlock Text="{Binding Summary}" VerticalAlignment="Center" TextWrapping="Wrap"/>
+            <Button Grid.Column="1" Content="{s:Tr 'Cancelar', 'Cancel'}" Click="CancelClick"/>
+            <Button Grid.Column="2" Classes="primary" Content="{s:Tr 'Importar', 'Import'}" IsEnabled="{Binding Ready}" Click="AcceptClick"/>
+        </Grid>
+    </Grid>
+</Window>

@@ -1,662 +1,451 @@
-using System.Collections.ObjectModel;
-using System.IO;
-using System.Text.RegularExpressions;
-using System.Windows;
-using System.Windows.Input;
-using Microsoft.Win32;
+using System.Diagnostics;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Media.Imaging;
+using Avalonia.Platform.Storage;
 using PS2IsoManager.Models;
 using PS2IsoManager.Services;
 using PS2IsoManager.Views;
+using static PS2IsoManager.Services.Language;
 
 namespace PS2IsoManager.ViewModels;
 
-public class MainViewModel : ViewModelBase
+public sealed class MainViewModel : ViewModelBase, IDisposable
 {
-    private const long Fat32MaxFileSize = 4_294_967_295; // 4 GiB - 1
-    private static readonly Regex IsoFileNameRegex = new(@"^([A-Z]{4}[_-]\d{3}\.\d{2})\.(.+)\.iso$", RegexOptions.IgnoreCase);
-
-    private string _usbPath = string.Empty;
-    private GameEntryViewModel? _selectedGame;
-    private string _statusText = "Ready";
-    private bool _isBusy;
-
-    public MainViewModel()
-    {
-        Games = new ObservableCollection<GameEntryViewModel>();
-        Games.CollectionChanged += (_, _) => RefreshStats();
-
-        SelectFolderCommand = new RelayCommand(SelectFolder);
-        AddGameCommand = new RelayCommand(AddGame, () => !IsBusy && !string.IsNullOrEmpty(UsbPath));
-        DeleteGameCommand = new RelayCommand(DeleteGame, () => !IsBusy && SelectedGame != null);
-        RenameGameCommand = new RelayCommand(RenameGame, () => !IsBusy && SelectedGame != null);
-        DownloadArtCommand = new RelayCommand(DownloadArt, () => !IsBusy && SelectedGame != null);
-        DownloadAllArtCommand = new RelayCommand(DownloadAllArt, () => !IsBusy && Games.Count > 0);
-        RefreshCommand = new RelayCommand(Refresh, () => !IsBusy && !string.IsNullOrEmpty(UsbPath));
-
-        // Try to restore last path
-        string? lastPath = LoadLastPath();
-        if (!string.IsNullOrEmpty(lastPath) && Directory.Exists(lastPath))
-        {
-            UsbPath = lastPath;
-            LoadGames();
-        }
-    }
-
-    public ObservableCollection<GameEntryViewModel> Games { get; }
-
-    public string UsbPath
-    {
-        get => _usbPath;
-        set
-        {
-            if (SetProperty(ref _usbPath, value))
-                OnPropertyChanged(nameof(HasUsbPath));
-        }
-    }
-
-    public bool HasUsbPath => !string.IsNullOrEmpty(UsbPath);
+    private Library? _library;
+    private GameEntryViewModel? _selected;
+    private Bitmap? _cover;
+    private string _status = L("Selecione uma pasta para começar.", "Select a folder to get started.");
+    private bool _busy, _tiles;
+    private int _filter, _sort;
+    private string _query = "";
+    private readonly List<RelayCommand> _commands = [];
+    private readonly HashSet<string> _favorites = Read("favorites").Split('\n', StringSplitOptions.RemoveEmptyEntries).ToHashSet();
+    private List<GameEntryViewModel> _all = [];
+    public List<GameEntryViewModel> Games { get; private set; } = [];
+    public bool IsBusy { get => _busy; private set { SetProperty(ref _busy, value); NotifyCommands(); } }
+    public bool Tiles { get => _tiles; set => SetProperty(ref _tiles, value); }
+    public bool HasUsbPath => _library != null;
+    public bool HasSelectedGame => SelectedGame != null;
+    public bool HasGames => Games.Count != 0;
+    public bool HasIssues => _library?.Problems.Count > 0;
+    public string UsbPath => _library?.Target.Root ?? "";
+    public string StatusText { get => _status; set => SetProperty(ref _status, value); }
+    public Bitmap? LargeCover => _cover;
+    public string Query { get => _query; set { if (SetProperty(ref _query, value ?? "")) ApplyFilters(); } }
+    public int FilterIndex { get => _filter; set { if (SetProperty(ref _filter, value)) ApplyFilters(); } }
+    public int SortIndex { get => _sort; set { if (SetProperty(ref _sort, value)) ApplyFilters(); } }
+    public string[] Filters => [L("Todos", "All"), "DVD", "CD", "ISO", "USBExtreme", "ZSO", L("Sem capa", "No cover"),
+        L("Com alertas", "With issues"), L("Favoritos", "Favorites")];
+    public string[] Sorts => [L("Título", "Title"), L("Tamanho", "Size"), L("Região", "Region"), L("Formato", "Format")];
+    public string LibrarySummary => $"{Games.Count} / {_all.Count} {GamesLabel(_all.Count)}    ·    {Size(Games.Sum(g => g.Model.Size))}";
+    public string DeviceName => _library?.Target is { } t ? $"{Path.GetFileName(t.Root)}   ·   {t.Format}" : "";
+    public string DeviceSpace => _library?.Target is { } t ? $"{Size(t.Free)} {L("livres de", "free of")} {Size(t.Total)}" : "";
+    public double UsedPercent => _library?.Target is { Total: > 0 } t ? 100d * (t.Total - t.Free) / t.Total : 0;
+    public string DeviceState => _library is not { } lib ? "" : !lib.CanEdit ? L("Somente leitura", "Read only")
+        : lib.Problems.Count > 0 ? $"{lib.Problems.Count} {IssuesLabel(lib.Problems.Count)}" : L("Biblioteca aberta", "Library open");
+    public string EmptyTitle => !HasUsbPath ? L("Abra sua biblioteca do PS2", "Open your PS2 library")
+        : _all.Count == 0 ? L("Biblioteca vazia", "Empty library") : L("Nenhum resultado", "No matches");
+    public string EmptyHint => !HasUsbPath
+        ? L("Escolha a raiz do pendrive, cartão SD ou uma pasta local.", "Choose the root of a USB drive, SD card or local folder.")
+        : _all.Count == 0 ? L("Arraste imagens ISO ou ZSO para esta janela.", "Drop ISO or ZSO images here.")
+        : L("Experimente outro termo ou filtro.", "Try a different search or filter.");
 
     public GameEntryViewModel? SelectedGame
     {
-        get => _selectedGame;
+        get => _selected;
         set
         {
-            if (SetProperty(ref _selectedGame, value))
-                OnPropertyChanged(nameof(HasSelectedGame));
+            if (!SetProperty(ref _selected, value)) return;
+            var previous = _cover;
+            _cover = value?.LoadCover(430);
+            OnPropertyChanged(nameof(LargeCover));
+            previous?.Dispose();
+            OnPropertyChanged(nameof(HasSelectedGame));
+            NotifyCommands();
         }
     }
 
-    public bool HasSelectedGame => SelectedGame != null;
+    public RelayCommand SelectFolderCommand { get; }
+    public RelayCommand AddGameCommand { get; }
+    public RelayCommand DeleteGameCommand { get; }
+    public RelayCommand RenameGameCommand { get; }
+    public RelayCommand DownloadArtCommand { get; }
+    public RelayCommand DownloadAllArtCommand { get; }
+    public RelayCommand RefreshCommand { get; }
+    public RelayCommand VerifyCommand { get; }
+    public RelayCommand ExportCommand { get; }
+    public RelayCommand CsvCommand { get; }
+    public RelayCommand FavoriteCommand { get; }
+    public RelayCommand ConfigCommand { get; }
+    public RelayCommand ArtCommand { get; }
+    public RelayCommand LookupCommand { get; }
+    public RelayCommand CompareCommand { get; }
+    public RelayCommand BackupCommand { get; }
+    public RelayCommand SyncCommand { get; }
 
-    public string StatusText
+    private static Window Owner => ((IClassicDesktopStyleApplicationLifetime)Application.Current!.ApplicationLifetime!).MainWindow!;
+    private static IStorageProvider Storage => Owner.StorageProvider;
+    private Library Current => _library ?? throw new InvalidOperationException();
+    private GameEntry Game => SelectedGame!.Model;
+    private bool Editable => _library?.CanEdit == true;
+
+    public MainViewModel()
     {
-        get => _statusText;
-        set => SetProperty(ref _statusText, value);
+        SelectFolderCommand = Command(ChooseFolder);
+        AddGameCommand = Command(PickGames, () => Editable);
+        DeleteGameCommand = Command(Delete, () => Editable && HasSelectedGame);
+        RenameGameCommand = Command(() => Rename(false), () => Editable && HasSelectedGame);
+        LookupCommand = Command(() => Rename(true), () => Editable && HasSelectedGame);
+        DownloadArtCommand = Command(() => Download([Game]), () => Editable && HasSelectedGame && Game.Cover == null);
+        DownloadAllArtCommand = Command(() => Download(_all.Select(g => g.Model).Where(g => g.Cover == null).ToList()),
+            () => Editable && _all.Any(g => g.CoverPath == null));
+        RefreshCommand = Command(() => Open(UsbPath), () => HasUsbPath);
+        VerifyCommand = Command(() => Open(UsbPath, true), () => HasUsbPath);
+        ExportCommand = Command(Export, () => HasSelectedGame);
+        CsvCommand = Command(Csv, () => HasGames);
+        FavoriteCommand = Command(Favorite, () => HasSelectedGame);
+        ConfigCommand = Command(EditConfig, () => Editable && HasSelectedGame);
+        ArtCommand = new RelayCommand(p => _ = Run(() => ImportArt((string)p!)), _ => !IsBusy && Editable && HasSelectedGame);
+        _commands.Add(ArtCommand);
+        CompareCommand = Command(Compare, () => HasSelectedGame);
+        BackupCommand = Command(Backup, () => HasUsbPath);
+        SyncCommand = Command(Sync, () => HasGames);
     }
 
-    public bool IsBusy
+    private RelayCommand Command(Func<Task> execute, Func<bool>? enabled = null)
     {
-        get => _isBusy;
-        set => SetProperty(ref _isBusy, value);
+        var cmd = new RelayCommand(() => _ = Run(execute), () => !IsBusy && (enabled?.Invoke() ?? true));
+        _commands.Add(cmd);
+        return cmd;
     }
 
-    public int CdCount => Games.Count(g => g.Media == Models.MediaType.CD);
-    public int DvdCount => Games.Count(g => g.Media == Models.MediaType.DVD);
-    public int TotalParts => Games.Sum(g => (int)g.ChunkCount);
-    public string EstimatedSize
+    private void NotifyCommands()
     {
-        get
-        {
-            double sizeGiB = TotalParts; // Each part is ~1 GiB
-            return sizeGiB < 1 ? "0 GiB" : $"~{sizeGiB:F0} GiB";
-        }
+        foreach (var cmd in _commands) cmd.RaiseCanExecuteChanged();
     }
 
-    private void RefreshStats()
+    private async Task Run(Func<Task> action)
     {
-        OnPropertyChanged(nameof(CdCount));
-        OnPropertyChanged(nameof(DvdCount));
-        OnPropertyChanged(nameof(TotalParts));
-        OnPropertyChanged(nameof(EstimatedSize));
-    }
-
-    public ICommand SelectFolderCommand { get; }
-    public ICommand AddGameCommand { get; }
-    public ICommand DeleteGameCommand { get; }
-    public ICommand RenameGameCommand { get; }
-    public ICommand DownloadArtCommand { get; }
-    public ICommand DownloadAllArtCommand { get; }
-    public ICommand RefreshCommand { get; }
-
-    private void SelectFolder()
-    {
-        var dlg = new OpenFolderDialog
-        {
-            Title = "Select USB Drive / OPL Folder"
-        };
-        if (dlg.ShowDialog() == true)
-        {
-            UsbPath = dlg.FolderName;
-            SaveLastPath(UsbPath);
-            LoadGames();
-        }
-    }
-
-    private void LoadGames()
-    {
-        Games.Clear();
-        SelectedGame = null;
-
-        // Load ul.cfg (split) games
-        string ulCfgPath = Path.Combine(UsbPath, "ul.cfg");
-        var entries = UlCfgService.ReadAll(ulCfgPath);
-        var loadedGameIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-
-        foreach (var entry in entries)
-        {
-            entry.Source = GameSource.UlCfg;
-            string? coverPath = CoverArtService.FindExistingCover(entry.GameId, UsbPath);
-            Games.Add(new GameEntryViewModel(entry, coverPath));
-            loadedGameIds.Add(entry.GameId);
-        }
-
-        // Load direct ISO games from /DVD and /CD
-        ScanIsoFolder("DVD", MediaType.DVD, loadedGameIds);
-        ScanIsoFolder("CD", MediaType.CD, loadedGameIds);
-
-        StatusText = $"Loaded {Games.Count} game(s) from {UsbPath}";
-    }
-
-    private void ScanIsoFolder(string folderName, MediaType mediaType, HashSet<string> loadedGameIds)
-    {
-        string folderPath = Path.Combine(UsbPath, folderName);
-        if (!Directory.Exists(folderPath)) return;
-
-        foreach (string filePath in Directory.EnumerateFiles(folderPath, "*.iso"))
-        {
-            string fileName = Path.GetFileName(filePath);
-            var match = IsoFileNameRegex.Match(fileName);
-
-            string gameId;
-            string displayName;
-
-            if (match.Success)
-            {
-                gameId = match.Groups[1].Value.ToUpperInvariant();
-                displayName = match.Groups[2].Value;
-            }
-            else
-            {
-                // Non-OPL-named ISO — try to extract game ID from the ISO itself
-                string? extractedId = Iso9660Reader.ExtractGameId(filePath);
-                if (extractedId == null) continue;
-
-                gameId = extractedId;
-                displayName = Path.GetFileNameWithoutExtension(fileName);
-            }
-
-            if (loadedGameIds.Contains(gameId)) continue;
-
-            var entry = new GameEntry
-            {
-                DisplayName = displayName,
-                GameId = gameId,
-                ChunkCount = 1,
-                Media = mediaType,
-                Source = GameSource.Iso,
-                IsoFileName = fileName
-            };
-
-            string? coverPath = CoverArtService.FindExistingCover(gameId, UsbPath);
-            Games.Add(new GameEntryViewModel(entry, coverPath));
-            loadedGameIds.Add(gameId);
-        }
-    }
-
-    private async void AddGame()
-    {
-        var dlg = new OpenFileDialog
-        {
-            Title = "Select PS2 ISO",
-            Filter = "PS2 ISO Files (*.iso)|*.iso|All Files (*.*)|*.*",
-            Multiselect = true
-        };
-
-        if (dlg.ShowDialog() != true) return;
-
-        foreach (string isoPath in dlg.FileNames)
-        {
-            await AddSingleGame(isoPath);
-        }
-    }
-
-    public Task AddSingleGame(string isoPath)
-    {
-        // Extract game ID
-        string? gameId = Iso9660Reader.ExtractGameId(isoPath);
-        if (gameId == null)
-        {
-            // Prompt for manual entry
-            gameId = PromptForInput("Game ID Not Found",
-                "Could not extract Game ID from ISO.\nPlease enter it manually (e.g. SLUS_202.65):");
-            if (string.IsNullOrWhiteSpace(gameId)) return Task.CompletedTask;
-        }
-
-        string defaultName = Path.GetFileNameWithoutExtension(isoPath);
-        if (defaultName.Length > 32) defaultName = defaultName.Substring(0, 32);
-
-        string? displayName = PromptForInput("Game Name",
-            $"Enter display name for the game (max 32 characters):", defaultName);
-        if (string.IsNullOrWhiteSpace(displayName)) return Task.CompletedTask;
-        if (displayName.Length > 32) displayName = displayName.Substring(0, 32);
-
-        // Check for duplicate (both ul.cfg and direct ISO games)
-        if (Games.Any(g => g.GameId.Equals(gameId, StringComparison.OrdinalIgnoreCase)))
-        {
-            MessageBox.Show($"Game {gameId} already exists.", "Duplicate",
-                MessageBoxButton.OK, MessageBoxImage.Warning);
-            return Task.CompletedTask;
-        }
-
-        // Detect media type
-        var mediaType = Iso9660Reader.DetectMediaType(isoPath);
-
-        // Check file size to decide: direct copy vs split
-        var fileInfo = new FileInfo(isoPath);
-        bool useDirectCopy = fileInfo.Length <= Fat32MaxFileSize;
-
-        // Show progress dialog
-        var progressDlg = new ProgressDialog();
-        progressDlg.Owner = Application.Current.MainWindow;
-
+        if (IsBusy) return;
         IsBusy = true;
-        string? isoFileName = null;
-        byte chunkCount = 0;
-
-        if (useDirectCopy)
+        try { await action(); }
+        catch (OperationCanceledException) { StatusText = L("Operação cancelada.", "Operation cancelled."); }
+        catch (Exception ex)
         {
-            progressDlg.SetMessage($"Copying: {displayName}");
-            StatusText = $"Copying {Path.GetFileName(isoPath)}...";
+            StatusText = ex.Message;
+            Save("last-error", $"{DateTimeOffset.Now:u}\n{ex}");
+            await MessageDialog.ShowAsync(L("Não foi possível concluir", "Could not complete"), ex.Message);
+        }
+        finally { IsBusy = false; }
+    }
 
-            var progress = new Progress<double>(p => progressDlg.UpdateProgress(p));
-            var statusProgress = new Progress<string>(s => progressDlg.SetMessage(s));
+    public Task Restore() => Directory.Exists(Read("settings")) ? OpenFolder(Read("settings")) : Task.CompletedTask;
+    public Task OpenFolder(string path) => Run(() => Open(path));
+    private async Task ChooseFolder()
+    {
+        var path = await PickFolder();
+        if (path != null) await Open(path);
+    }
 
-            var copyTask = Task.Run(async () =>
+    private static async Task<string?> PickFolder() =>
+        (await Storage.OpenFolderPickerAsync(new FolderPickerOpenOptions { Title = L("Escolha uma pasta", "Choose a folder") })).FirstOrDefault()?.TryGetLocalPath();
+
+    private async Task Open(string path, bool deep = false)
+    {
+        StatusText = L("Lendo a biblioteca…", "Reading library…");
+        Library result;
+        try { result = await Task.Run(() => LibraryService.Scan(path, deep)); }
+        catch
+        {
+            if (path == UsbPath) { _library = null; Reload(); }
+            throw;
+        }
+        if (path != UsbPath) { Query = ""; FilterIndex = 0; SelectedGame = null; }
+        _library = result;
+        Save("settings", path);
+        Reload();
+        StatusText = result.Damaged ? L("ul.cfg inválido. Gravação bloqueada.", "Invalid ul.cfg. Writes disabled.") : UsbPath;
+        if (deep || result.Damaged) await MessageDialog.ShowAsync(L("Diagnóstico", "Diagnostics"), result.Report);
+        if (deep && result.Damaged && !result.Target.ReadOnly && File.Exists(Path.Combine(path, "ul.cfg.bak")))
+        {
+            var recovery = UlCfgService.PreviewRecovery(result.Target);
+            var titles = string.Join("\n", recovery.Select(g => g.GameId + "   " + g.DisplayName));
+            if (await MessageDialog.ConfirmAsync(L("Restaurar ul.cfg.bak?", "Restore ul.cfg.bak?"),
+                L("O índice atual será guardado em um arquivo separado.", "The current index will be kept separately.") + "\n\n" + titles))
             {
-                isoFileName = await IsoSplitterService.CopyIsoAsync(
-                    isoPath, UsbPath, displayName, gameId, mediaType,
-                    progress, progressDlg.CancellationToken, statusProgress);
+                UlCfgService.Recover(result.Target, recovery);
+                await Open(path);
+            }
+        }
+    }
+
+    private void Reload()
+    {
+        var before = _all;
+        var id = SelectedGame?.GameId;
+        var title = SelectedGame?.DisplayName;
+        SelectedGame = null;
+        _all = _library?.Games.Select(g => new GameEntryViewModel(g, _favorites.Contains(g.GameId))).ToList() ?? [];
+        ApplyFilters();
+        SelectedGame = Games.FirstOrDefault(g => g.GameId == id && g.DisplayName == title);
+        foreach (var game in before) game.Dispose();
+        foreach (var prop in new[] { nameof(HasUsbPath), nameof(UsbPath), nameof(DeviceName), nameof(DeviceSpace),
+            nameof(UsedPercent), nameof(DeviceState), nameof(HasIssues) }) OnPropertyChanged(prop);
+    }
+
+    private void ApplyFilters()
+    {
+        var visible = _all.Where(g => (g.DisplayName.Contains(Query.Trim(), StringComparison.CurrentCultureIgnoreCase) ||
+            g.GameId.Contains(Query.Trim(), StringComparison.OrdinalIgnoreCase)) && FilterIndex switch
+            {
+                1 => g.Media == MediaType.DVD,
+                2 => g.Media == MediaType.CD,
+                3 => g.Model.Source == GameSource.Iso,
+                4 => !g.IsDirectIso,
+                5 => g.Model.Source == GameSource.Zso,
+                6 => g.CoverPath == null,
+                7 => g.HasIssues,
+                8 => g.Favorite,
+                _ => true
             });
+        var saved = SelectedGame;
+        Games = visible.OrderByDescending(g => SortIndex == 1 ? g.Model.Size : 0)
+            .ThenBy(g => SortIndex switch { 2 => g.Model.Region, 3 => g.Format, _ => "" })
+            .ThenBy(g => g.DisplayName, StringComparer.CurrentCultureIgnoreCase).ToList();
+        OnPropertyChanged(nameof(Games));
+        SelectedGame = saved != null && Games.Contains(saved) ? saved : null;
+        foreach (var name in new[] { nameof(LibrarySummary), nameof(HasGames), nameof(EmptyTitle), nameof(EmptyHint) }) OnPropertyChanged(name);
+        NotifyCommands();
+    }
 
-            progressDlg.Loaded += async (_, _) =>
-            {
-                try
-                {
-                    await copyTask;
-                    progressDlg.CloseDialog();
-                }
-                catch (OperationCanceledException)
-                {
-                    // Clean up partial file
-                    if (isoFileName != null)
-                        IsoSplitterService.DeleteIso(UsbPath, isoFileName, mediaType);
-                    progressDlg.CloseDialog();
-                }
-                catch (Exception ex)
-                {
-                    MessageBox.Show($"Error copying ISO: {ex.Message}", "Error",
-                        MessageBoxButton.OK, MessageBoxImage.Error);
-                    progressDlg.CloseDialog();
-                }
-            };
-        }
-        else
-        {
-            progressDlg.SetMessage($"Splitting: {displayName}");
-            StatusText = $"Splitting {Path.GetFileName(isoPath)}...";
-
-            var progress = new Progress<double>(p => progressDlg.UpdateProgress(p));
-            var statusProgress = new Progress<string>(s => progressDlg.SetMessage(s));
-
-            var splitTask = Task.Run(async () =>
-            {
-                chunkCount = await IsoSplitterService.SplitAsync(
-                    isoPath, UsbPath, displayName, gameId,
-                    progress, progressDlg.CancellationToken, statusProgress);
-            });
-
-            progressDlg.Loaded += async (_, _) =>
-            {
-                try
-                {
-                    await splitTask;
-                    progressDlg.CloseDialog();
-                }
-                catch (OperationCanceledException)
-                {
-                    if (chunkCount > 0)
-                        IsoSplitterService.DeleteChunks(UsbPath, displayName, gameId, chunkCount);
-                    progressDlg.CloseDialog();
-                }
-                catch (Exception ex)
-                {
-                    MessageBox.Show($"Error splitting ISO: {ex.Message}", "Error",
-                        MessageBoxButton.OK, MessageBoxImage.Error);
-                    progressDlg.CloseDialog();
-                }
-            };
-        }
-
-        bool? result = progressDlg.ShowDialog();
-        IsBusy = false;
-
-        if (result != true)
-        {
-            StatusText = useDirectCopy ? "Copy cancelled." : "Split cancelled.";
-            return Task.CompletedTask;
-        }
-
-        GameEntry entry;
-
-        if (useDirectCopy)
-        {
-            entry = new GameEntry
-            {
-                DisplayName = displayName,
-                GameId = gameId,
-                ChunkCount = 1,
-                Media = mediaType,
-                Source = GameSource.Iso,
-                IsoFileName = isoFileName
-            };
-            // No ul.cfg entry for direct ISOs
-        }
-        else
-        {
-            entry = new GameEntry
-            {
-                DisplayName = displayName,
-                GameId = gameId,
-                ChunkCount = chunkCount,
-                Media = mediaType,
-                Source = GameSource.UlCfg
-            };
-
-            string ulCfgPath = Path.Combine(UsbPath, "ul.cfg");
-            UlCfgService.AppendEntry(ulCfgPath, entry);
-        }
-
-        // Add to UI
-        string? coverPath = CoverArtService.FindExistingCover(gameId, UsbPath);
-        var vm = new GameEntryViewModel(entry, coverPath);
-        Games.Add(vm);
-        SelectedGame = vm;
-
-        string action = useDirectCopy ? "Copied" : "Split";
-        string detail = useDirectCopy ? "ISO" : $"{chunkCount} part(s)";
-        StatusText = $"{action}: {displayName} ({gameId}) - {detail}";
+    private Task Favorite()
+    {
+        if (!_favorites.Add(Game.GameId)) _favorites.Remove(Game.GameId);
+        Save("favorites", string.Join('\n', _favorites));
+        Reload();
         return Task.CompletedTask;
     }
 
-    private void DeleteGame()
+    private static readonly FilePickerFileType Images = new("ISO / ZSO") { Patterns = ["*.iso", "*.ISO", "*.zso", "*.ZSO"] };
+    private async Task PickGames()
     {
-        if (SelectedGame == null) return;
-
-        string deleteDetail = SelectedGame.IsDirectIso
-            ? "This will delete the ISO file."
-            : "This will remove the ul.cfg entry and all chunk files.";
-
-        var result = MessageBox.Show(
-            $"Delete \"{SelectedGame.DisplayName}\" ({SelectedGame.GameId})?\n\n{deleteDetail}",
-            "Confirm Delete", MessageBoxButton.YesNo, MessageBoxImage.Warning);
-
-        if (result != MessageBoxResult.Yes) return;
-
-        try
-        {
-            if (SelectedGame.IsDirectIso)
-            {
-                // Delete the ISO file
-                IsoSplitterService.DeleteIso(UsbPath, SelectedGame.IsoFileName!, SelectedGame.Media);
-            }
-            else
-            {
-                // Delete chunk files
-                IsoSplitterService.DeleteChunks(UsbPath, SelectedGame.DisplayName,
-                    SelectedGame.GameId, SelectedGame.ChunkCount);
-
-                // Remove from ul.cfg
-                string ulCfgPath = Path.Combine(UsbPath, "ul.cfg");
-                UlCfgService.DeleteEntry(ulCfgPath, SelectedGame.GameId);
-            }
-
-            string name = SelectedGame.DisplayName;
-            Games.Remove(SelectedGame);
-            SelectedGame = null;
-
-            StatusText = $"Deleted: {name}";
-        }
-        catch (Exception ex)
-        {
-            MessageBox.Show($"Error deleting game: {ex.Message}", "Error",
-                MessageBoxButton.OK, MessageBoxImage.Error);
-        }
+        var files = await Storage.OpenFilePickerAsync(new FilePickerOpenOptions { AllowMultiple = true, FileTypeFilter = [Images] });
+        await Import(files.Select(f => f.TryGetLocalPath()).OfType<string>().ToList(), Current);
     }
+    public Task Drop(string[] files) => Editable ? Run(() => Import(files.ToList(), Current)) : Task.CompletedTask;
 
-    private void RenameGame()
+    private async Task Import(List<string> files, Library destination)
     {
-        if (SelectedGame == null) return;
-
-        string? newName = PromptForInput("Rename Game",
-            "Enter new display name (max 32 characters):", SelectedGame.DisplayName);
-
-        if (string.IsNullOrWhiteSpace(newName) || newName == SelectedGame.DisplayName)
-            return;
-        if (newName.Length > 32) newName = newName.Substring(0, 32);
-
-        try
+        if (files.Count == 0) return;
+        destination.Target.Check();
+        StatusText = L("Analisando imagens…", "Reading images…");
+        var plan = await Task.Run(() => new ImportPlan(LibraryService.Scan(destination.Target.Root), files));
+        if (!await new ImportDialog { DataContext = plan }.ShowDialog<bool>(Owner)) { StatusText = UsbPath; return; }
+        plan.Recalculate();
+        if (!plan.Ready) return;
+        var items = plan.Items.Where(i => i.Include).ToArray();
+        long total = items.Sum(i => i.Length);
+        destination.Target.Check(total);
+        var failures = new List<string>();
+        int successes = 0;
+        long completed = 0;
+        bool cancelled = false;
+        var time = Stopwatch.StartNew();
+        await WithProgress(async (dialog, ct) =>
         {
-            string oldName = SelectedGame.DisplayName;
-
-            if (SelectedGame.IsDirectIso)
+            for (int i = 0; i < items.Length && !ct.IsCancellationRequested; i++)
             {
-                // Rename the ISO file
-                string newFileName = $"{SelectedGame.GameId}.{newName}.iso";
-                IsoSplitterService.RenameIso(UsbPath, SelectedGame.IsoFileName!, newFileName, SelectedGame.Media);
-                SelectedGame.IsoFileName = newFileName;
-            }
-            else
-            {
-                // Rename chunk files (CRC changes with name)
-                IsoSplitterService.RenameChunks(UsbPath, oldName, newName,
-                    SelectedGame.GameId, SelectedGame.ChunkCount);
-
-                // Update ul.cfg
-                string ulCfgPath = Path.Combine(UsbPath, "ul.cfg");
-                UlCfgService.RenameEntry(ulCfgPath, SelectedGame.GameId, newName);
-            }
-
-            // Update VM
-            SelectedGame.DisplayName = newName;
-
-            StatusText = $"Renamed: \"{oldName}\" → \"{newName}\"";
-        }
-        catch (Exception ex)
-        {
-            MessageBox.Show($"Error renaming game: {ex.Message}", "Error",
-                MessageBoxButton.OK, MessageBoxImage.Error);
-        }
-    }
-
-    private async void DownloadArt()
-    {
-        if (SelectedGame == null) return;
-
-        var game = SelectedGame;
-        IsBusy = true;
-        StatusText = $"Downloading cover art for {game.GameId}...";
-
-        try
-        {
-            var statusProgress = new Progress<string>(s => StatusText = s);
-            string? path = await CoverArtService.DownloadCoverAsync(game.GameId, UsbPath, statusProgress);
-            if (path != null)
-            {
-                game.CoverPath = path;
-                // Binding is directly on GameEntryViewModel.CoverPath so PropertyChanged propagates automatically
-                StatusText = $"Cover art downloaded for {game.GameId}";
-            }
-            else
-            {
-                StatusText = $"No cover art found for {game.GameId}";
-            }
-        }
-        catch (Exception ex)
-        {
-            StatusText = $"Error downloading art: {ex.Message}";
-        }
-        finally
-        {
-            IsBusy = false;
-        }
-    }
-
-    private async void DownloadAllArt()
-    {
-        IsBusy = true;
-        int downloaded = 0;
-        int total = Games.Count;
-        int skipped = 0;
-
-        for (int i = 0; i < Games.Count; i++)
-        {
-            var game = Games[i];
-            if (!string.IsNullOrEmpty(game.CoverPath))
-            {
-                skipped++;
-                continue;
-            }
-
-            StatusText = $"Downloading art ({i + 1}/{total}): {game.GameId}...";
-            try
-            {
-                string? path = await CoverArtService.DownloadCoverAsync(game.GameId, UsbPath);
-                if (path != null)
+                var row = items[i];
+                int number = i + 1;
+                long offset = completed;
+                var progress = new Progress<double>(p =>
                 {
-                    game.CoverPath = path;
-                    downloaded++;
-
-                    // Direct binding on CoverPath propagates automatically
+                    var bytes = offset + p * row.Length;
+                    double speed = bytes / Math.Max(0.1, time.Elapsed.TotalSeconds);
+                    dialog.UpdateProgress(bytes / total);
+                    dialog.SetMessage($"{number}/{items.Length}    {row.Title}   {p:P0}\n{Size((long)speed)}/s   ·   ~{(total - bytes) / Math.Max(1, speed):0} s");
+                });
+                try
+                {
+                    await Task.Run(() => IsoSplitterService.ImportAsync(row.SourcePath, destination.Target,
+                        row.Entry(), plan.Verify, progress, ct));
+                    successes++;
                 }
+                catch (OperationCanceledException) { break; }
+                catch (Exception ex) { failures.Add(row.Name + " — " + ex.Message); }
+                completed += row.Length;
             }
-            catch { /* skip failures */ }
+            cancelled = ct.IsCancellationRequested;
+        });
+        if (destination.Target.Root == UsbPath) await Open(UsbPath);
+        string summary = $"{L("Importações", "Imports")}   {successes}/{items.Length}   ·   {L("Falhas", "Errors")}   {failures.Count}";
+        if (cancelled) summary += L("   ·   Fila cancelada", "   ·   Queue cancelled");
+        StatusText = summary;
+        await MessageDialog.ShowAsync(L("Resultado da fila", "Queue result"), summary + "\n" + string.Join('\n', failures));
+    }
+
+    private static async Task WithProgress(Func<ProgressDialog, CancellationToken, Task> work)
+    {
+        var dialog = new ProgressDialog();
+        var shown = dialog.ShowDialog<bool>(Owner);
+        try { await work(dialog, dialog.CancellationToken); }
+        finally { dialog.CloseDialog(); await shown; }
+    }
+
+    private async Task Delete()
+    {
+        var game = Game;
+        var target = Current.Target;
+        string question = $"{game.DisplayName}   ·   {game.GameId}   ·   {Size(game.Size)}\n{target.Root}\n\n" +
+            L("Os arquivos deste jogo serão excluídos permanentemente.", "This game's files will be permanently deleted.");
+        if (!await MessageDialog.ConfirmAsync(L("Excluir jogo?", "Delete game?"), question)) return;
+        try { await Task.Run(() => IsoSplitterService.Delete(target, game)); }
+        finally { await Open(target.Root); }
+    }
+
+    private async Task Rename(bool lookup)
+    {
+        var game = Game;
+        var target = Current.Target;
+        string? title = lookup ? await GameNameLookupService.LookupAsync(game.GameId) : game.DisplayName;
+        if (title == null) { StatusText = L("Título não encontrado.", "Title unavailable."); return; }
+        title = await MessageDialog.PromptAsync(L("Renomear", "Rename"), game.Direct ? game.GameId :
+            L("USBExtreme aceita até 32 caracteres ASCII.", "USBExtreme accepts up to 32 ASCII characters."), GameFiles.Suggest(title, !game.Direct));
+        if (string.IsNullOrWhiteSpace(title) || title == game.DisplayName) return;
+        try { await Task.Run(() => IsoSplitterService.Rename(target, game, title)); }
+        finally { await Open(target.Root); }
+        SelectedGame = Games.FirstOrDefault(g => g.GameId == game.GameId && g.DisplayName == title);
+    }
+
+    private async Task Download(List<GameEntry> games)
+    {
+        var target = Current.Target;
+        int ok = 0, attempted = 0;
+        await WithProgress(async (dlg, ct) =>
+        {
+            foreach (var game in games)
+            {
+                if (ct.IsCancellationRequested) break;
+                dlg.SetMessage($"{++attempted}/{games.Count}    {game.DisplayName}");
+                target.Check();
+                try
+                {
+                    if (await CoverArtService.DownloadCoverAsync(game.GameId, target.Root, ct: ct) != null) ok++;
+                }
+                catch (OperationCanceledException) { break; }
+                dlg.UpdateProgress((double)attempted / games.Count);
+            }
+        });
+        await Open(target.Root);
+        StatusText = $"{L("Capas obtidas", "Covers downloaded")}   {ok}/{games.Count}";
+    }
+
+    private async Task EditConfig()
+    {
+        var target = Current.Target;
+        var config = GameConfig.Load(target, Game.GameId);
+        var value = await new ConfigDialog(config).ShowDialog<string?>(Owner);
+        if (value != null) config.Write(target, value);
+    }
+
+    private async Task ImportArt(string suffix)
+    {
+        var game = Game;
+        var target = Current.Target;
+        var file = (await Storage.OpenFilePickerAsync(new FilePickerOpenOptions { FileTypeFilter = [FilePickerFileTypes.ImageAll] })).FirstOrDefault()?.TryGetLocalPath();
+        if (file == null) return;
+        using (var lease = target.Acquire())
+        {
+            var dir = Directory.CreateDirectory(GameFiles.Child(target.Root, "ART")).FullName;
+            string dest = GameFiles.Child(dir, $"{game.GameId}_{suffix}.png");
+            if (Directory.EnumerateFiles(dir).Any(p => string.Equals(Path.GetFileNameWithoutExtension(p),
+                game.GameId + "_" + suffix, StringComparison.OrdinalIgnoreCase)))
+                throw new IOException(L("Já existe uma arte. A original foi preservada.", "Artwork already exists. Original preserved."));
+            using var stream = File.OpenRead(file);
+            int width = suffix switch { "BG" => 640, "LGO" => 300, "SCR" or "SCR2" => 250, _ => 140 };
+            using var cover = Bitmap.DecodeToWidth(stream, width);
+            using var batch = new FileBatch();
+            var tmp = batch.TempFor(dest);
+            using (var output = File.OpenWrite(tmp)) cover.Save(output);
+            batch.Move(tmp, dest);
+            batch.Commit();
         }
-
-        IsBusy = false;
-        StatusText = $"Downloaded {downloaded} cover(s), {skipped} already had art, {total - downloaded - skipped} not found";
+        await Open(target.Root);
     }
 
-    private void Refresh()
+    private async Task Export()
     {
-        LoadGames();
+        var game = Game;
+        bool encode = game.Source == GameSource.Iso;
+        string ext = encode ? ".zso" : ".iso";
+        var path = (await Storage.SaveFilePickerAsync(new FilePickerSaveOptions
+        {
+            SuggestedFileName = game.GameId + "." + GameFiles.Suggest(game.DisplayName, false) + ext,
+            DefaultExtension = ext[1..]
+        }))?.TryGetLocalPath();
+        if (path == null) return;
+        var sources = GameFiles.Paths(UsbPath, game);
+        await WithProgress(async (dlg, ct) =>
+        {
+            dlg.SetMessage(Path.GetFileName(path));
+            var p = new Progress<double>(dlg.UpdateProgress);
+            await Task.Run(() => DiscImage.Export(sources, path, encode, game.Source == GameSource.Zso, p, ct));
+        });
+        StatusText = path;
     }
 
-    private static System.Windows.Media.Brush FindBrush(string key)
+    private async Task Compare()
     {
-        return (System.Windows.Media.Brush)Application.Current.FindResource(key);
+        var sources = GameFiles.Paths(UsbPath, Game);
+        var path = (await Storage.OpenFilePickerAsync(new FilePickerOpenOptions { FileTypeFilter = [Images] })).FirstOrDefault()?.TryGetLocalPath();
+        if (path == null) return;
+        await WithProgress(async (dlg, ct) =>
+        {
+            dlg.SetMessage(L("Comparando os arquivos…", "Comparing files…"));
+            using var file = File.OpenRead(path);
+            await Task.Run(() => IsoSplitterService.CompareAsync(file, sources, dlg.UpdateProgress, ct));
+        });
+        await MessageDialog.ShowAsync(L("Verificação", "Verification"), L("Os arquivos são idênticos.", "Files are identical."));
     }
 
-    private static string? PromptForInput(string title, string message, string defaultValue = "")
+    private async Task Csv()
     {
-        // Simple input dialog using WPF
-        var dlg = new Window
-        {
-            Title = title,
-            Width = 420,
-            Height = 200,
-            WindowStartupLocation = WindowStartupLocation.CenterOwner,
-            Owner = Application.Current.MainWindow,
-            WindowStyle = WindowStyle.None,
-            AllowsTransparency = true,
-            Background = System.Windows.Media.Brushes.Transparent,
-            ResizeMode = ResizeMode.NoResize
-        };
-
-        var border = new System.Windows.Controls.Border
-        {
-            Background = FindBrush("BackgroundBrush"),
-            CornerRadius = new CornerRadius(8),
-            BorderBrush = FindBrush("BorderBrush"),
-            BorderThickness = new Thickness(1),
-            Margin = new Thickness(8)
-        };
-
-        var grid = new System.Windows.Controls.Grid { Margin = new Thickness(24, 20, 24, 20) };
-        grid.RowDefinitions.Add(new System.Windows.Controls.RowDefinition { Height = System.Windows.GridLength.Auto });
-        grid.RowDefinitions.Add(new System.Windows.Controls.RowDefinition { Height = System.Windows.GridLength.Auto });
-        grid.RowDefinitions.Add(new System.Windows.Controls.RowDefinition { Height = System.Windows.GridLength.Auto });
-
-        var msgBlock = new System.Windows.Controls.TextBlock
-        {
-            Text = message,
-            Foreground = FindBrush("TextBrush"),
-            TextWrapping = TextWrapping.Wrap,
-            Margin = new Thickness(0, 0, 0, 12)
-        };
-        System.Windows.Controls.Grid.SetRow(msgBlock, 0);
-        grid.Children.Add(msgBlock);
-
-        var textBox = new System.Windows.Controls.TextBox
-        {
-            Text = defaultValue,
-            MaxLength = 32,
-            Margin = new Thickness(0, 0, 0, 16),
-            SelectionStart = defaultValue.Length
-        };
-        System.Windows.Controls.Grid.SetRow(textBox, 1);
-        grid.Children.Add(textBox);
-
-        var btnPanel = new System.Windows.Controls.StackPanel
-        {
-            Orientation = System.Windows.Controls.Orientation.Horizontal,
-            HorizontalAlignment = HorizontalAlignment.Right
-        };
-
-        var okBtn = new System.Windows.Controls.Button { Content = "OK", Padding = new Thickness(20, 6, 20, 6), Margin = new Thickness(4) };
-        var cancelBtn = new System.Windows.Controls.Button
-        {
-            Content = "Cancel", Padding = new Thickness(20, 6, 20, 6), Margin = new Thickness(4),
-            Background = FindBrush("SurfaceBrush")
-        };
-
-        string? resultValue = null;
-        okBtn.Click += (_, _) => { resultValue = textBox.Text; dlg.Close(); };
-        cancelBtn.Click += (_, _) => { dlg.Close(); };
-        textBox.KeyDown += (_, e) => { if (e.Key == Key.Enter) { resultValue = textBox.Text; dlg.Close(); } };
-
-        btnPanel.Children.Add(cancelBtn);
-        btnPanel.Children.Add(okBtn);
-        System.Windows.Controls.Grid.SetRow(btnPanel, 2);
-        grid.Children.Add(btnPanel);
-
-        border.Child = grid;
-
-        var effect = new System.Windows.Media.Effects.DropShadowEffect
-        {
-            Color = System.Windows.Media.Colors.Black,
-            Opacity = 0.6,
-            BlurRadius = 16,
-            ShadowDepth = 2
-        };
-        border.Effect = effect;
-
-        dlg.Content = border;
-        dlg.Loaded += (_, _) => { textBox.Focus(); textBox.SelectAll(); };
-        dlg.ShowDialog();
-
-        return resultValue;
+        var path = (await Storage.SaveFilePickerAsync(new FilePickerSaveOptions { SuggestedFileName = "PS2.csv", DefaultExtension = "csv" }))?.TryGetLocalPath();
+        if (path == null) return;
+        LibraryService.ExportCsv(path, Games.Select(g => g.Model));
+        StatusText = path;
     }
 
-    private static string SettingsPath =>
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "PS2IsoManager", "settings.txt");
-
-    private static void SaveLastPath(string path)
+    private async Task Sync()
     {
-        try
-        {
-            Directory.CreateDirectory(Path.GetDirectoryName(SettingsPath)!);
-            File.WriteAllText(SettingsPath, path);
-        }
-        catch { }
+        var folder = await PickFolder();
+        if (folder == null || folder == UsbPath) return;
+        var destination = await Task.Run(() => LibraryService.Scan(folder));
+        if (!destination.CanEdit) throw new IOException(L("Destino somente leitura.", "Read-only destination."));
+        var files = Games.Where(g => g.IsDirectIso).Select(g => GameFiles.Paths(UsbPath, g.Model).Single()).ToList();
+        if (files.Count == 0) { StatusText = L("Exporte as partes como ISO primeiro.", "Export the parts to ISO first."); return; }
+        await Import(files, destination);
     }
 
-    private static string? LoadLastPath()
+    private async Task Backup()
     {
-        try
+        var folder = await PickFolder();
+        if (folder == null) return;
+        string root = UsbPath;
+        string output = Path.Combine(folder, $"OPL-{DateTime.Now:yyyyMMdd-HHmmss}.zip");
+        await WithProgress(async (dlg, ct) =>
         {
-            return File.Exists(SettingsPath) ? File.ReadAllText(SettingsPath).Trim() : null;
-        }
-        catch { return null; }
+            dlg.SetMessage("ul.cfg  /  CFG  /  VMC");
+            await Task.Run(() => BackupService.Create(root, output, ct));
+        });
+        StatusText = output;
+    }
+
+    public void Dispose()
+    {
+        _cover?.Dispose();
+        foreach (var game in _all) game.Dispose();
     }
 }

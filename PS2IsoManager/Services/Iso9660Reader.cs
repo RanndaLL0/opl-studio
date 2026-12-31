@@ -14,11 +14,20 @@ public static class Iso9660Reader
         try
         {
             using var fs = new FileStream(isoPath, FileMode.Open, FileAccess.Read, FileShare.Read);
-            using var reader = new BinaryReader(fs);
+            var zso = Path.GetExtension(isoPath).Equals(".zso", StringComparison.OrdinalIgnoreCase) ? new ZsoReader(fs) : null;
+            byte[] Read(long pos, int length)
+            {
+                if (length is <= 0 or > 4 * 1024 * 1024 || pos < 0) throw new InvalidDataException();
+                if (zso != null) return zso.Read(pos, length);
+                if (pos + length > fs.Length) throw new EndOfStreamException();
+                fs.Position = pos;
+                var bytes = new byte[length];
+                fs.ReadExactly(bytes);
+                return bytes;
+            }
 
             // Read Primary Volume Descriptor at sector 16
-            fs.Seek(PvdSector * SectorSize, SeekOrigin.Begin);
-            var pvd = reader.ReadBytes(SectorSize);
+            var pvd = Read(PvdSector * SectorSize, SectorSize);
 
             // Verify PVD signature (byte 0 = 1, bytes 1-5 = "CD001")
             if (pvd[0] != 1 || Encoding.ASCII.GetString(pvd, 1, 5) != "CD001")
@@ -30,8 +39,7 @@ public static class Iso9660Reader
             int rootSize = BitConverter.ToInt32(pvd, 156 + 10);
 
             // Read the root directory
-            fs.Seek((long)rootLba * SectorSize, SeekOrigin.Begin);
-            var rootDir = reader.ReadBytes(rootSize);
+            var rootDir = Read((long)rootLba * SectorSize, rootSize);
 
             // Find SYSTEM.CNF in the root directory
             int offset = 0;
@@ -46,8 +54,9 @@ public static class Iso9660Reader
                     continue;
                 }
 
+                if (recordLen < 33 || offset + recordLen > rootDir.Length) return null;
                 byte nameLen = rootDir[offset + 32];
-                if (nameLen > 0 && offset + 33 + nameLen <= rootDir.Length)
+                if (nameLen > 0 && 33 + nameLen <= recordLen)
                 {
                     string fileName = Encoding.ASCII.GetString(rootDir, offset + 33, nameLen);
                     // ISO9660 filenames may have ";1" version suffix
@@ -58,8 +67,7 @@ public static class Iso9660Reader
                         int fileLba = BitConverter.ToInt32(rootDir, offset + 2);
                         int fileSize = BitConverter.ToInt32(rootDir, offset + 10);
 
-                        fs.Seek((long)fileLba * SectorSize, SeekOrigin.Begin);
-                        var cnfData = reader.ReadBytes(Math.Min(fileSize, 1024));
+                        var cnfData = Read((long)fileLba * SectorSize, Math.Min(fileSize, 1024));
                         string cnfText = Encoding.ASCII.GetString(cnfData);
 
                         return ParseGameIdFromCnf(cnfText);
@@ -93,6 +101,11 @@ public static class Iso9660Reader
 
     public static Models.MediaType DetectMediaType(string isoPath)
     {
+        if (Path.GetExtension(isoPath).Equals(".zso", StringComparison.OrdinalIgnoreCase))
+        {
+            using var stream = File.OpenRead(isoPath);
+            return new ZsoReader(stream).Length <= 700L * 1024 * 1024 ? Models.MediaType.CD : Models.MediaType.DVD;
+        }
         var fi = new FileInfo(isoPath);
         // CD-ROM ISOs are typically under 700 MB
         return fi.Length <= 700L * 1024 * 1024 ? Models.MediaType.CD : Models.MediaType.DVD;

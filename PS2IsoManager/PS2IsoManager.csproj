@@ -1,16 +1,36 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <TargetFramework>net8.0-windows</TargetFramework>
+    <TargetFramework>net10.0</TargetFramework>
+    <Product>OPL Studio</Product>
+    <AssemblyTitle>OPL Studio</AssemblyTitle>
+    <Authors>RanndaLL0 and PS2 ISO Manager contributors</Authors>
+    <RepositoryUrl>https://github.com/RanndaLL0/opl-studio</RepositoryUrl>
+    <Version>1.4.0-beta.1</Version>
+    <!-- Keep the runtime in self-contained distributions current alongside the SDK. -->
+    <RuntimeFrameworkVersion Condition="'$(SelfContained)' == 'true' and '$(RuntimeFrameworkVersion)' == ''">10.0.16</RuntimeFrameworkVersion>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <UseWPF>true</UseWPF>
     <ApplicationIcon>app-icon.ico</ApplicationIcon>
+    <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
+  </PropertyGroup>
+
+  <PropertyGroup>
+    <AvaloniaVersion>11.3.22</AvaloniaVersion>
   </PropertyGroup>
 
   <ItemGroup>
-    <Resource Include="app-icon.ico"/>
+    <PackageReference Include="Avalonia" Version="$(AvaloniaVersion)"/>
+    <PackageReference Include="Avalonia.Desktop" Version="$(AvaloniaVersion)"/>
+    <PackageReference Include="K4os.Compression.LZ4" Version="1.3.8"/>
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="$(AvaloniaVersion)"/>
+    <PackageReference Include="Avalonia.Fonts.Inter" Version="$(AvaloniaVersion)"/>
+  </ItemGroup>
+
+  <ItemGroup>
+    <AvaloniaResource Include="app-icon.png"/>
   </ItemGroup>
 
 </Project>

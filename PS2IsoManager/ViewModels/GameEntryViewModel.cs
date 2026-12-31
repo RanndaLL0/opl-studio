@@ -1,137 +1,53 @@
-using System.IO;
-using System.Windows.Media.Imaging;
+using Avalonia.Media.Imaging;
 using PS2IsoManager.Models;
 using PS2IsoManager.Services;
 
 namespace PS2IsoManager.ViewModels;
 
-public class GameEntryViewModel : ViewModelBase
+public sealed class GameEntryViewModel(GameEntry model, bool favorite = false) : ViewModelBase, IDisposable
 {
-    private readonly GameEntry _model;
-    private string? _coverPath;
-    private BitmapImage? _coverImage;
-
-    public GameEntryViewModel(GameEntry model, string? coverPath = null)
-    {
-        _model = model;
-        if (coverPath != null)
-            SetCoverFromPath(coverPath);
-    }
-
-    public GameEntry Model => _model;
-
-    public string DisplayName
-    {
-        get => _model.DisplayName;
-        set
-        {
-            if (_model.DisplayName != value)
-            {
-                _model.DisplayName = value;
-                OnPropertyChanged();
-                OnPropertyChanged(nameof(CrcHex));
-            }
-        }
-    }
-
-    public string GameId
-    {
-        get => _model.GameId;
-        set
-        {
-            if (_model.GameId != value)
-            {
-                _model.GameId = value;
-                OnPropertyChanged();
-            }
-        }
-    }
-
-    public byte ChunkCount
-    {
-        get => _model.ChunkCount;
-        set
-        {
-            if (_model.ChunkCount != value)
-            {
-                _model.ChunkCount = value;
-                OnPropertyChanged();
-            }
-        }
-    }
-
-    public MediaType Media
-    {
-        get => _model.Media;
-        set
-        {
-            if (_model.Media != value)
-            {
-                _model.Media = value;
-                OnPropertyChanged();
-            }
-        }
-    }
-
-    public bool IsDirectIso => _model.Source == Models.GameSource.Iso;
-
-    public string? IsoFileName
-    {
-        get => _model.IsoFileName;
-        set
-        {
-            if (_model.IsoFileName != value)
-            {
-                _model.IsoFileName = value;
-                OnPropertyChanged();
-            }
-        }
-    }
-
+    public GameEntry Model { get; } = model;
+    public string DisplayName => Model.DisplayName;
+    public string GameId => Model.GameId;
+    public MediaType Media => Model.Media;
+    public byte ChunkCount => Model.ChunkCount;
+    public bool IsDirectIso => Model.Direct;
+    public string Format => Model.Format;
+    public string FileSize => Language.Size(Model.Size);
+    public string? CoverPath => Model.Cover;
     public string CrcHex => OplCrc32.ComputeHex(DisplayName);
+    public string Subtitle => $"{GameId}    /    {Media}    /    {Model.Region}";
+    public string Info => IsDirectIso ? Format : $"{ChunkCount} × UL";
+    public string ExportLabel => Model.Source == GameSource.Iso
+        ? Language.L("Exportar ZSO", "Export ZSO") : Language.L("Exportar ISO", "Export ISO");
+    public string Issues => string.Join("\n", Model.Issues);
+    public bool HasIssues => Model.Issues.Count != 0;
+    public bool Favorite { get; } = favorite;
+    public string Star => Favorite ? "★" : "☆";
 
-    public string? CoverPath
+    private Bitmap? _thumbnail;
+    private bool _loaded;
+    public Bitmap? CoverImage
     {
-        get => _coverPath;
-        set
+        get
         {
-            if (_coverPath != value)
+            if (!_loaded)
             {
-                _coverPath = value;
-                OnPropertyChanged();
-                SetCoverFromPath(value);
+                _loaded = true;
+                _thumbnail = LoadCover(124);
             }
+            return _thumbnail;
         }
     }
-
-    public BitmapImage? CoverImage
+    public Bitmap? LoadCover(int width)
     {
-        get => _coverImage;
-        private set => SetProperty(ref _coverImage, value);
-    }
-
-    private void SetCoverFromPath(string? path)
-    {
-        if (string.IsNullOrEmpty(path) || !File.Exists(path))
-        {
-            CoverImage = null;
-            return;
-        }
-
+        if (CoverPath == null) return null;
         try
         {
-            var bi = new BitmapImage();
-            bi.BeginInit();
-            bi.CacheOption = BitmapCacheOption.OnLoad;
-            bi.CreateOptions = BitmapCreateOptions.IgnoreImageCache;
-            bi.UriSource = new Uri(path, UriKind.Absolute);
-            bi.EndInit();
-            bi.Freeze();
-            CoverImage = bi;
+            using var stream = File.OpenRead(CoverPath);
+            return Bitmap.DecodeToWidth(stream, width);
         }
-        catch
-        {
-            CoverImage = null;
-        }
+        catch { return null; }
     }
+    public void Dispose() => _thumbnail?.Dispose();
 }

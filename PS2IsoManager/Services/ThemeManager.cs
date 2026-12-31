@@ -1,5 +1,7 @@
 using System.IO;
-using System.Windows;
+using Avalonia;
+using Avalonia.Markup.Xaml.Styling;
+using Avalonia.Styling;
 
 namespace PS2IsoManager.Services;
 
@@ -13,10 +15,11 @@ public enum AppTheme
 
 public static class ThemeManager
 {
-    private static readonly string SettingsDir =
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PS2IsoManager");
+    private static readonly string SettingsDir = Language.SettingsDir;
 
     private static readonly string ThemeSettingsPath = Path.Combine(SettingsDir, "theme.txt");
+
+    private static readonly Uri BaseUri = new("avares://PS2IsoManager/");
 
     public static AppTheme CurrentTheme { get; private set; } = AppTheme.OplDark;
 
@@ -24,20 +27,23 @@ public static class ThemeManager
     {
         CurrentTheme = theme;
 
-        var dicts = Application.Current.Resources.MergedDictionaries;
+        var app = Application.Current!;
+        var dicts = app.Resources.MergedDictionaries;
         dicts.Clear();
 
         string colorFile = theme switch
         {
-            AppTheme.OplDark  => "Resources/Themes/Colors/OplDarkColors.xaml",
-            AppTheme.Midnight => "Resources/Themes/Colors/MidnightColors.xaml",
-            AppTheme.Light    => "Resources/Themes/Colors/LightColors.xaml",
-            AppTheme.Cosmic   => "Resources/Themes/Colors/CosmicColors.xaml",
-            _ => "Resources/Themes/Colors/OplDarkColors.xaml"
+            AppTheme.OplDark  => "Resources/Themes/Colors/OplDarkColors.axaml",
+            AppTheme.Midnight => "Resources/Themes/Colors/MidnightColors.axaml",
+            AppTheme.Light    => "Resources/Themes/Colors/LightColors.axaml",
+            AppTheme.Cosmic   => "Resources/Themes/Colors/CosmicColors.axaml",
+            _ => "Resources/Themes/Colors/OplDarkColors.axaml"
         };
 
-        dicts.Add(new ResourceDictionary { Source = new Uri(colorFile, UriKind.Relative) });
-        dicts.Add(new ResourceDictionary { Source = new Uri("Resources/Themes/BaseStyles.xaml", UriKind.Relative) });
+        dicts.Add(new ResourceInclude(BaseUri) { Source = new Uri(colorFile, UriKind.Relative) });
+
+        // Keep the built-in Fluent controls (scrollbars, menus, dialogs) in step with the palette
+        app.RequestedThemeVariant = theme == AppTheme.Light ? ThemeVariant.Light : ThemeVariant.Dark;
 
         SaveTheme(theme);
     }

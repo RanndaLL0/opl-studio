@@ -1,0 +1,31 @@
+<Window x:Class="PS2IsoManager.Views.MessageDialog"
+        xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Width="540" SizeToContent="Height"
+        WindowStartupLocation="CenterOwner"
+        SystemDecorations="None"
+        TransparencyLevelHint="Transparent"
+        Background="Transparent"
+        CanResize="False"
+        ShowInTaskbar="False">
+
+    <Border Background="{DynamicResource BackgroundBrush}" CornerRadius="8"
+            BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1"
+            BoxShadow="0 2 16 0 #99000000"
+            Margin="8">
+
+        <StackPanel Margin="24,20">
+            <TextBlock x:Name="TitleText" FontSize="15" FontWeight="SemiBold" Margin="0,0,0,10"/>
+
+            <ScrollViewer MaxHeight="300" Margin="0,0,0,12"><SelectableTextBlock x:Name="MessageText" TextWrapping="Wrap"/></ScrollViewer>
+
+            <TextBox x:Name="InputBox" MaxLength="140" Margin="0,0,0,4" IsVisible="False"/>
+
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,0,0">
+                <Button x:Name="CancelButton" Padding="20,6" Margin="4"
+                        Background="{DynamicResource SurfaceBrush}" Click="CancelButton_Click"/>
+                <Button x:Name="OkButton" Padding="20,6" Margin="4" Click="OkButton_Click"/>
+            </StackPanel>
+        </StackPanel>
+    </Border>
+</Window>

@@ -1,0 +1,49 @@
+name: Linux
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - run: dotnet restore
+      - run: dotnet build -c Release --no-restore
+      - run: dotnet test -c Release --no-build
+      - name: Build portable and Debian packages
+        run: |
+          linux/package.sh portable
+          linux/package.sh deb
+          (cd dist && sha256sum --check *.sha256)
+          dpkg-deb --info dist/*.deb
+          mkdir -p /tmp/opl-demo
+          tar -xzf dist/*.tar.gz -C /tmp
+          /tmp/opl-studio/PS2IsoManager --check /tmp/opl-demo
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-x64
+          path: dist/
+  fedora:
+    needs: test
+    runs-on: ubuntu-latest
+    container: fedora:44
+    steps:
+      - run: dnf -y install git dotnet-sdk-10.0 rpm-build desktop-file-utils
+      - uses: actions/checkout@v4
+      - run: |
+          desktop-file-validate linux/opl-studio.desktop
+          linux/build-rpm.sh
+          dnf -y install ./dist/*.rpm
+          opl-studio --version
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fedora-x64
+          path: dist/
